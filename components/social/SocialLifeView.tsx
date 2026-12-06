@@ -77,7 +77,7 @@ export function SocialLifeView() {
   const [mobileDay, setMobileDay] = useState("2026-12-07");
   const [mobileJournalOpen, setMobileJournalOpen] = useState(false);
   const [peopleSearch, setPeopleSearch] = useState("");
-  const scrollPosRef = useRef(0);
+  const [savedScrollY, setSavedScrollY] = useState(0);
 
   const requestSeqRef = useRef(0);
   const privacyRef = useRef(privacy);
@@ -178,7 +178,7 @@ export function SocialLifeView() {
 
   async function selectPerson(personId: string, openMobileJournal = false) {
     if (openMobileJournal) {
-      scrollPosRef.current = window.scrollY;
+      setSavedScrollY(window.scrollY);
       setMobileJournalOpen(true);
     }
     setSelectedPersonId(personId);
@@ -194,8 +194,9 @@ export function SocialLifeView() {
 
   function closeMobileJournal() {
     setMobileJournalOpen(false);
+    const y = savedScrollY;
     requestAnimationFrame(() => {
-      window.scrollTo(0, scrollPosRef.current);
+      window.scrollTo(0, y);
     });
   }
 
