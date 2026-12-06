@@ -654,3 +654,186 @@ export function correctPlacementAttempt(
     body: JSON.stringify(payload),
   });
 }
+
+export type SocialPlanKind =
+  | "idea"
+  | "promise"
+  | "waiting_reply"
+  | "tentative"
+  | "confirmed";
+
+export type SocialPlanState = "open" | "completed" | "cancelled";
+
+export interface SocialPersonRecord {
+  id: string;
+  name: string;
+  stage: string | null;
+  rating: number | null;
+  pinnedToHome: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SocialEntryRecord {
+  id: string;
+  personId: string;
+  actualDate: string;
+  experience: string;
+  privateReflection: string | null;
+  createdAt: string;
+}
+
+export interface SocialPlanRecord {
+  id: string;
+  personId: string;
+  sourceEntryId: string | null;
+  kind: SocialPlanKind;
+  state: SocialPlanState;
+  scheduledDate: string | null;
+  description: string;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SocialPersonDetailResponse {
+  person: SocialPersonRecord;
+  entries: SocialEntryRecord[];
+  plans: SocialPlanRecord[];
+}
+
+export interface SocialPeopleByWeekResponse {
+  from: string;
+  to: string;
+  privacy: boolean;
+  people: Array<{
+    personId: string;
+    name: string;
+    stage: string | null;
+    rating: number | null;
+    pinnedToHome: boolean;
+    dueFollowUpCount: number;
+    unscheduled: Array<{
+      id: string;
+      kind: SocialPlanKind;
+      description: string;
+    }>;
+    days: Array<{
+      date: string;
+      items: Array<{
+        id: string;
+        kind: SocialPlanKind;
+        description: string;
+      }>;
+    }>;
+  }>;
+}
+
+export function getSocialPeople(
+  includeArchived = false,
+): Promise<SocialPersonRecord[]> {
+  return apiFetch<SocialPersonRecord[]>(
+    `/social/people?includeArchived=${includeArchived ? "true" : "false"}`,
+  );
+}
+
+export function createSocialPerson(payload: {
+  name: string;
+  stage?: string;
+  rating?: number;
+  pinnedToHome?: boolean;
+}): Promise<SocialPersonRecord> {
+  return apiFetch<SocialPersonRecord>("/social/people", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSocialPerson(
+  personId: string,
+  payload: {
+    name?: string;
+    stage?: string | null;
+    rating?: number | null;
+    pinnedToHome?: boolean;
+    archived?: boolean;
+  },
+): Promise<SocialPersonRecord> {
+  return apiFetch<SocialPersonRecord>(`/social/people/${personId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getSocialPersonDetail(
+  personId: string,
+): Promise<SocialPersonDetailResponse> {
+  return apiFetch<SocialPersonDetailResponse>(`/social/people/${personId}`);
+}
+
+export function getSocialPeopleByWeek(
+  from: string,
+  to: string,
+  privacy = false,
+): Promise<SocialPeopleByWeekResponse> {
+  const qs = new URLSearchParams({
+    from,
+    to,
+    privacy: privacy ? "true" : "false",
+  });
+  return apiFetch<SocialPeopleByWeekResponse>(
+    `/social/people-by-week?${qs.toString()}`,
+  );
+}
+
+export function createSocialPlan(payload: {
+  personId: string;
+  kind: SocialPlanKind;
+  scheduledDate?: string;
+  description: string;
+}): Promise<SocialPlanRecord> {
+  return apiFetch<SocialPlanRecord>("/social/plans", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSocialPlan(
+  planId: string,
+  payload: {
+    kind?: SocialPlanKind;
+    state?: SocialPlanState;
+    scheduledDate?: string | null;
+    description?: string;
+  },
+): Promise<SocialPlanRecord> {
+  return apiFetch<SocialPlanRecord>(`/social/plans/${planId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function logSocialInteraction(payload: {
+  personId: string;
+  actualDate: string;
+  experience: string;
+  privateReflection?: string;
+  completePlanId?: string;
+  newPlan?: {
+    kind: SocialPlanKind;
+    scheduledDate?: string;
+    description: string;
+  };
+  clientRequestId: string;
+}): Promise<{
+  idempotent?: boolean;
+  entry: SocialEntryRecord;
+  completedPlan?: SocialPlanRecord | null;
+  createdPlan?: SocialPlanRecord | null;
+}> {
+  return apiFetch("/social/interactions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
