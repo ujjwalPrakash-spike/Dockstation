@@ -181,8 +181,16 @@ export interface WeeklyReviewResponse {
   };
   overall?: {
     usableSlackDays?: number;
-    stillOpenOverdue?: number;
-    completedLate?: number;
+    stillOpenOverdue?: Array<{
+      code?: string;
+      title?: string;
+      dueDate?: string;
+    }>;
+    completedLate?: Array<{
+      code?: string;
+      title?: string;
+      daysLate?: number;
+    }>;
     deliberatelyPostponedCount?: number;
     nextDecision?: string | null;
   };
@@ -238,17 +246,25 @@ export interface CalendarResponse {
 export interface PlanCompareResponse {
   baseVersionNumber: number;
   currentVersionNumber: number;
+  consumedContingencyDates?: string[];
   milestones?: Array<{
     milestoneId: string;
     code: string;
     title: string;
+    status: string;
     agreedDeadline: string | null;
-    currentDeadline: string | null;
     completedOn: string | null;
     completedLate: boolean;
     daysLate: number;
     postponementCount: number;
     wasPostponed: boolean;
+    base: { startDate: string; dueDate: string; estimateDays: number } | null;
+    current: {
+      startDate: string;
+      dueDate: string;
+      remainingEstimateDays: number;
+    } | null;
+    moved: boolean;
   }>;
 }
 

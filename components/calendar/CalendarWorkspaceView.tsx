@@ -1,0 +1,591 @@
+"use client";
+
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Eye,
+  EyeOff,
+  RefreshCw,
+} from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { AppShell } from "@/components/shell/AppShell";
+import {
+  ApiError,
+  getCalendar,
+  getCeChapters,
+  getPlanCompare,
+  getWeeklyReview,
+  type CalendarDay,
+  type CalendarResponse,
+  type CeChapterSummary,
+  type PlanCompareResponse,
+} from "@/lib/api";
+import { addDaysIso, formatIsoDate } from "@/lib/format";
+import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
+
+interface CalendarWorkspaceViewProps {
+  mode: "overall" | "ce";
+}
+
+function purposeBadge(day: CalendarDay): string {
+  if (day.consumedAsContingency) return "Contingency absorbed";
+  switch (day.purpose) {
+    case "protected_revision":
+      return "Protected revision";
+    case "contingency":
+      return "Buffer / contingency";
+    case "unavailable":
+      return "Unavailable";
+    default:
+      return "Study day";
+  }
+}
+
+export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
+  const { signOut, markExpired } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
+  const [weekStart, setWeekStart] = useState("2026-12-07");
+  const [selectedDay, setSelectedDay] = useState("2026-12-07");
+  const [asOfDate, setAsOfDate] = useState("2026-12-07");
+
+  const [calendar, setCalendar] = useState<CalendarResponse | null>(null);
+  const [compare, setCompare] = useState<PlanCompareResponse | null>(null);
+  const [ceChapters, setCeChapters] = useState<CeChapterSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const requestSeqRef = useRef(0);
+  const privacyRef = useRef(privacy);
+  useEffect(() => {
+    privacyRef.current = privacy;
+  }, [privacy]);
+
+  const weekEnd = useMemo(() => addDaysIso(weekStart, 6), [weekStart]);
+
+  const loadCalendar = useCallback(
+    async (options?: { silent?: boolean; privacyFlag?: boolean }) => {
+      const silent = options?.silent ?? false;
+      const priv = options?.privacyFlag ?? privacy;
+      const seq = ++requestSeqRef.current;
+      const isStale = () =>
+        seq !== requestSeqRef.current || priv !== privacyRef.current;
+
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+
+      try {
+        const [calRes, cmpRes, chRes, wrRes] = await Promise.all([
+          getCalendar(weekStart, weekEnd, {
+            workspace: mode === "ce" ? "ce" : undefined,
+            privacy: priv,
+          }),
+          getPlanCompare().catch(() => null),
+          getCeChapters().catch(() => []),
+          getWeeklyReview(priv).catch(() => null),
+        ]);
+        if (isStale()) return;
+
+        setCalendar(calRes);
+        setCompare(cmpRes);
+        setCeChapters(chRes);
+        if (wrRes?.asOfDate) {
+          setAsOfDate(wrRes.asOfDate);
+        }
+        setError(null);
+      } catch (err) {
+        if (isStale()) return;
+        if (err instanceof ApiError && err.code === "unauthorized") {
+          markExpired();
+          return;
+        }
+        setError(
+          err instanceof Error ? err.message : "Unable to load calendar.",
+        );
+      } finally {
+        if (!isStale()) {
+          setLoading(false);
+        }
+      }
+    },
+    [markExpired, mode, privacy, weekEnd, weekStart],
+  );
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      void loadCalendar({ silent: false, privacyFlag: privacy });
+    }, 0);
+    return () => clearTimeout(id);
+  }, [loadCalendar, privacy, weekStart]);
+
+  useFocusRevalidation(() => {
+    void loadCalendar({ silent: true, privacyFlag: privacy });
+  }, true);
+
+  const chapterByMilestoneId = useMemo(() => {
+    const map = new Map<string, CeChapterSummary>();
+    for (const ch of ceChapters) {
+      if (ch.milestoneId) map.set(ch.milestoneId, ch);
+    }
+    return map;
+  }, [ceChapters]);
+
+  const compareByMilestoneId = useMemo(() => {
+    const map = new Map<
+      string,
+      NonNullable<PlanCompareResponse["milestones"]>[number]
+    >();
+    for (const m of compare?.milestones ?? []) {
+      map.set(m.milestoneId, m);
+    }
+    return map;
+  }, [compare]);
+
+  const pendingRevisionChapters = useMemo(
+    () => ceChapters.filter((ch) => ch.pendingRevisionCount > 0),
+    [ceChapters],
+  );
+
+  const activeMobileDay = useMemo(() => {
+    return (
+      calendar?.days.find((d) => d.date === selectedDay) ??
+      calendar?.days[0] ??
+      null
+    );
+  }, [calendar, selectedDay]);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  return (
+    <AppShell
+      dateLabel={formatIsoDate(asOfDate)}
+      onSignOut={handleSignOut}
+      signingOut={signingOut}
+    >
+      {/* Header & Mode Switch */}
+      <section className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant">
+        <div>
+          <div className="flex items-center gap-2 text-[12px] text-on-surface-variant">
+            {mode === "ce" ? (
+              <Compass className="size-3.5" aria-hidden="true" />
+            ) : (
+              <CalendarDays className="size-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {mode === "ce"
+                ? "CE Calendar · Milestones & Revisions (Asia/Kolkata)"
+                : "Overall Calendar · EOD Deadlines & Capacity (Asia/Kolkata)"}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 mt-1">
+            <h1 className="font-display text-[34px] leading-[1.08] lg:text-[42px] text-on-surface tabular-nums">
+              {formatIsoDate(weekStart)} – {formatIsoDate(weekEnd)}
+            </h1>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setWeekStart(asOfDate);
+                  setSelectedDay(asOfDate);
+                }}
+                className="px-2.5 py-1 rounded bg-surface-container text-[12px] font-medium text-on-surface"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                aria-label="Previous week"
+                onClick={() => {
+                  const prev = addDaysIso(weekStart, -7);
+                  setWeekStart(prev);
+                  setSelectedDay(prev);
+                }}
+                className="w-8 h-8 rounded border border-outline-variant inline-flex items-center justify-center text-on-surface"
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next week"
+                onClick={() => {
+                  const next = addDaysIso(weekStart, 7);
+                  setWeekStart(next);
+                  setSelectedDay(next);
+                }}
+                className="w-8 h-8 rounded border border-outline-variant inline-flex items-center justify-center text-on-surface"
+              >
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex items-center gap-1"
+            role="tablist"
+            aria-label="Calendar mode"
+          >
+            <Link
+              href="/calendar"
+              role="tab"
+              aria-selected={mode === "overall"}
+              className={`px-3 py-2 rounded text-[12px] font-medium ${
+                mode === "overall"
+                  ? "bg-primary text-on-primary"
+                  : "bg-surface-container text-on-surface"
+              }`}
+            >
+              Overall Calendar
+            </Link>
+            <Link
+              href="/calendar/ce"
+              role="tab"
+              aria-selected={mode === "ce"}
+              className={`px-3 py-2 rounded text-[12px] font-medium ${
+                mode === "ce"
+                  ? "bg-primary text-on-primary"
+                  : "bg-surface-container text-on-surface"
+              }`}
+            >
+              CE Calendar
+            </Link>
+          </div>
+
+          {mode === "overall" && (
+            <button
+              type="button"
+              aria-pressed={privacy}
+              onClick={() => setPrivacy((p) => !p)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded border text-[12px] font-medium ${
+                privacy
+                  ? "bg-surface-container border-primary text-on-surface"
+                  : "border-outline-variant text-on-surface-variant"
+              }`}
+            >
+              {privacy ? (
+                <EyeOff className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Eye className="size-3.5" aria-hidden="true" />
+              )}
+              <span>{privacy ? "Privacy on" : "Privacy off"}</span>
+            </button>
+          )}
+
+          <Link
+            href="/hagen"
+            className="px-3 py-2 rounded border border-primary text-primary text-[12px] font-medium hover:bg-surface-container"
+          >
+            Ask Hagen
+          </Link>
+
+          <button
+            type="button"
+            onClick={() =>
+              void loadCalendar({ silent: false, privacyFlag: privacy })
+            }
+            aria-label="Refresh calendar"
+            className="p-2 rounded border border-outline-variant text-on-surface-variant hover:text-on-surface"
+          >
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+
+      {loading ? (
+        <p className="py-6 text-[14px] text-on-surface-variant">
+          Loading calendar...
+        </p>
+      ) : error ? (
+        <div className="rounded border border-outline-variant bg-surface-container p-5 flex items-center justify-between gap-4">
+          <p className="text-[14px] text-on-surface">{error}</p>
+          <button
+            type="button"
+            onClick={() =>
+              void loadCalendar({ silent: false, privacyFlag: privacy })
+            }
+            className="px-3 py-1.5 rounded border border-outline-variant bg-surface text-[13px] font-medium text-on-surface"
+          >
+            Retry
+          </button>
+        </div>
+      ) : !calendar || calendar.days.length === 0 ? (
+        <div className="rounded border border-outline-variant bg-surface-container/30 p-6 flex flex-col gap-2">
+          <h2 className="font-display text-[24px] text-on-surface">
+            No capacity horizon defined
+          </h2>
+          <p className="text-[13px] text-on-surface-variant">
+            No study capacity or milestones are scheduled for{" "}
+            {formatIsoDate(weekStart)} – {formatIsoDate(weekEnd)}.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Pending Revision Proposals Banner (not yet occupying approved schedule) */}
+          {pendingRevisionChapters.length > 0 && (
+            <div className="rounded border border-dashed border-primary bg-surface-container/40 p-3.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <div>
+                <span className="font-medium text-on-surface">
+                  Pending revision proposals:{" "}
+                </span>
+                <span className="text-on-surface-variant">
+                  {pendingRevisionChapters
+                    .map((c) => `${c.code} (${c.title})`)
+                    .join(", ")}{" "}
+                  — only approved revisions occupy the approved schedule.
+                </span>
+              </div>
+              <Link
+                href="/ce/chapters"
+                className="text-[12px] font-medium text-primary underline decoration-outline-variant underline-offset-4"
+              >
+                Review proposals
+              </Link>
+            </div>
+          )}
+
+          {/* DESKTOP 7-DAY DATE GRID */}
+          <section
+            aria-label="Weekly date agenda"
+            className="hidden lg:grid grid-cols-7 gap-3"
+          >
+            {calendar.days.map((day) => (
+              <div
+                key={day.date}
+                className={`rounded border p-3 flex flex-col gap-2.5 min-h-[210px] ${
+                  day.date === asOfDate
+                    ? "border-primary bg-surface-container/30"
+                    : "border-outline-variant bg-surface"
+                }`}
+              >
+                <div className="pb-2 border-b border-outline-variant/60">
+                  <div className="text-[13px] font-medium text-on-surface tabular-nums">
+                    {formatIsoDate(day.date)}
+                  </div>
+                  <div className="text-[11px] text-on-surface-variant mt-0.5">
+                    {purposeBadge(day)}
+                  </div>
+                  <div className="text-[11px] text-on-surface-variant tabular-nums mt-0.5">
+                    Cap {day.capacityUnits}u · Used {day.usedUnits}u ·{" "}
+                    <span className="font-medium text-on-surface">
+                      {day.remainingUnits}u open
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {day.items.map((item) => {
+                    const ch = chapterByMilestoneId.get(item.milestoneId);
+                    const cmp = compareByMilestoneId.get(item.milestoneId);
+                    return (
+                      <div
+                        key={`${day.date}-${item.milestoneId}`}
+                        className="rounded border border-outline-variant/70 bg-surface-container/40 p-2 text-[12px] flex flex-col gap-0.5"
+                      >
+                        {ch ? (
+                          <Link
+                            href={`/ce/chapters/${ch.id}`}
+                            className="font-medium text-on-surface hover:underline"
+                          >
+                            {item.code}: {item.title}
+                          </Link>
+                        ) : (
+                          <span className="font-medium text-on-surface">
+                            {item.code}: {item.title}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-on-surface-variant tabular-nums">
+                          {item.status} · {item.allocatedUnits}u
+                          {cmp?.agreedDeadline &&
+                          cmp.current?.dueDate &&
+                          cmp.agreedDeadline !== cmp.current.dueDate
+                            ? ` (orig ${formatIsoDate(cmp.agreedDeadline)})`
+                            : ""}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {mode === "overall" &&
+                    day.socialItems.map((soc) => (
+                      <Link
+                        key={soc.id}
+                        href="/social"
+                        className="rounded border border-outline-variant bg-surface p-2 text-[12px] flex flex-col gap-0.5 hover:bg-surface-container/30"
+                      >
+                        <span className="text-[10px] uppercase text-on-surface-variant">
+                          {soc.kind.replace(/_/g, " ")}
+                        </span>
+                        <span className="font-medium text-on-surface">
+                          {soc.description}
+                        </span>
+                      </Link>
+                    ))}
+                </div>
+              </div>
+            ))}
+          </section>
+
+          {/* PHONE DATE STRIP + SELECTED DAY AGENDA */}
+          <section className="lg:hidden flex flex-col gap-4">
+            <div className="grid grid-cols-7 gap-1 text-center tabular-nums">
+              {calendar.days.map((day) => (
+                <button
+                  key={day.date}
+                  type="button"
+                  onClick={() => setSelectedDay(day.date)}
+                  className={`py-2 rounded text-[11px] font-medium ${
+                    activeMobileDay?.date === day.date
+                      ? "bg-primary text-on-primary"
+                      : "bg-surface-container/50 text-on-surface-variant"
+                  }`}
+                >
+                  {formatIsoDate(day.date).split(",")[0]}
+                  <br />
+                  {day.date.slice(8)}
+                </button>
+              ))}
+            </div>
+
+            {activeMobileDay && (
+              <div className="rounded border border-outline-variant bg-surface p-4 flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-outline-variant">
+                  <div>
+                    <h2 className="font-display text-[24px] text-on-surface tabular-nums">
+                      {formatIsoDate(activeMobileDay.date)}
+                    </h2>
+                    <p className="text-[12px] text-on-surface-variant">
+                      {purposeBadge(activeMobileDay)}
+                    </p>
+                  </div>
+                  <span className="text-[12px] font-medium text-on-surface tabular-nums">
+                    {activeMobileDay.remainingUnits}u open of{" "}
+                    {activeMobileDay.capacityUnits}u
+                  </span>
+                </div>
+
+                {activeMobileDay.items.length === 0 &&
+                (mode === "ce" || activeMobileDay.socialItems.length === 0) ? (
+                  <p className="text-[13px] text-on-surface-variant">
+                    No commitments scheduled for this date.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {activeMobileDay.items.map((item) => {
+                      const ch = chapterByMilestoneId.get(item.milestoneId);
+                      return (
+                        <div
+                          key={`${activeMobileDay.date}-${item.milestoneId}`}
+                          className="rounded border border-outline-variant bg-surface-container/40 p-3 text-[13px]"
+                        >
+                          {ch ? (
+                            <Link
+                              href={`/ce/chapters/${ch.id}`}
+                              className="font-medium text-on-surface underline decoration-outline-variant"
+                            >
+                              {item.code}: {item.title}
+                            </Link>
+                          ) : (
+                            <span className="font-medium text-on-surface">
+                              {item.code}: {item.title}
+                            </span>
+                          )}
+                          <div className="text-[11px] text-on-surface-variant mt-0.5">
+                            {item.status} · {item.allocatedUnits}u
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {mode === "overall" &&
+                      activeMobileDay.socialItems.map((soc) => (
+                        <Link
+                          key={soc.id}
+                          href="/social"
+                          className="rounded border border-outline-variant bg-surface p-3 text-[13px]"
+                        >
+                          <div className="text-[10px] uppercase text-on-surface-variant">
+                            {soc.kind.replace(/_/g, " ")}
+                          </div>
+                          <div className="font-medium text-on-surface">
+                            {soc.description}
+                          </div>
+                        </Link>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* BASE VS CURRENT DEADLINE COMPARISON */}
+          {compare?.milestones && compare.milestones.length > 0 && (
+            <section
+              aria-labelledby="cal-compare-heading"
+              className="flex flex-col gap-3 pt-4 border-t border-outline-variant"
+            >
+              <div className="flex items-baseline justify-between">
+                <h2
+                  id="cal-compare-heading"
+                  className="font-display text-[24px] text-on-surface"
+                >
+                  Original vs Current Approved Deadlines
+                </h2>
+                <span className="text-[12px] text-on-surface-variant tabular-nums">
+                  Base v{compare.baseVersionNumber} → Current v
+                  {compare.currentVersionNumber}
+                </span>
+              </div>
+
+              <div className="flex flex-col divide-y divide-outline-variant border-t border-b border-outline-variant text-[13px] tabular-nums">
+                {compare.milestones
+                  .filter(
+                    (m) =>
+                      mode === "overall" ||
+                      m.code.startsWith("CE-") ||
+                      chapterByMilestoneId.has(m.milestoneId),
+                  )
+                  .map((m) => (
+                    <div
+                      key={m.milestoneId}
+                      className="py-2.5 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center"
+                    >
+                      <div className="font-medium text-on-surface">
+                        {m.code} · {m.title}
+                      </div>
+                      <div className="text-on-surface-variant">
+                        Original: {formatIsoDate(m.agreedDeadline)}
+                      </div>
+                      <div className="text-on-surface">
+                        Current: {formatIsoDate(m.current?.dueDate)}
+                        {m.moved ? " (moved)" : ""}
+                      </div>
+                      <div className="text-on-surface-variant">
+                        {m.completedOn
+                          ? `Finished ${formatIsoDate(m.completedOn)}${
+                              m.completedLate ? ` (${m.daysLate}d late)` : ""
+                            }`
+                          : m.status}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </AppShell>
+  );
+}
