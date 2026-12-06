@@ -503,6 +503,154 @@ export function getCalendar(
   return apiFetch<CalendarResponse>(`/calendar?${params.toString()}`);
 }
 
+export interface PlacementSheetRecord {
+  id: string;
+  code: string;
+  title: string;
+  sourceLabel: string;
+  isFixture: boolean;
+  startDate: string;
+  targetDate: string;
+  timedSetTargetPct: number;
+}
+
+export interface PlacementProblemRecord {
+  id: string;
+  sheetId: string;
+  problemCode: string;
+  section: string;
+  position: number;
+  title: string;
+  sourceUrl: string;
+  milestoneId: string | null;
+  flaggedForRevisit: boolean;
+}
+
+export type PlacementOutcome =
+  | "attempted"
+  | "solved_with_help"
+  | "solved_independently";
+
+export interface PlacementAttemptRecord {
+  id: string;
+  sheetId: string;
+  problemId: string;
+  sessionId: string;
+  actualDate: string;
+  outcome: PlacementOutcome;
+  isRevisit: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface PlacementSheetDetailResponse {
+  sheet: PlacementSheetRecord;
+  problems: PlacementProblemRecord[];
+  attempts?: PlacementAttemptRecord[];
+}
+
+export interface PlacementSummaryResponse {
+  sheetId: string;
+  code: string;
+  title: string;
+  asOfDate: string;
+  targetDate: string;
+  totalProblems: number;
+  uniqueSolvedCount: number;
+  remainingProblems: number;
+  qualifyingRevisitCount: number;
+  qualifyingTimedSetCount: number;
+  totalAttemptsCount: number;
+  interviewReadiness: string;
+  nextProblem: {
+    problemCode: string;
+    section: string;
+    title: string;
+    sourceUrl: string;
+  } | null;
+  paceWindowDays: number;
+  recentPacePerWeek: number;
+  requiredPacePerWeek: number | null;
+  estimatedWeeksToFinish: number | null;
+  estimatedFinishDate: string | null;
+  forecastStatus: string;
+  nextCompanionMilestone: {
+    id: string;
+    code: string;
+    title: string;
+    status: string;
+  } | null;
+}
+
+export interface LogPlacementSessionPayload {
+  sheetId: string;
+  actualDate: string;
+  isTimedSet?: boolean;
+  timedScorePct?: number;
+  note?: string;
+  clientRequestId: string;
+  attempts: Array<{
+    problemCode: string;
+    outcome: PlacementOutcome;
+    isRevisit: boolean;
+    flagForRevisit?: boolean;
+  }>;
+}
+
 export function getPlanCompare(): Promise<PlanCompareResponse> {
   return apiFetch<PlanCompareResponse>("/plans/compare");
+}
+
+export function getPlacementSheets(): Promise<{
+  sheets: PlacementSheetRecord[];
+}> {
+  return apiFetch<{ sheets: PlacementSheetRecord[] }>("/placement/sheets");
+}
+
+export function getPlacementSheet(
+  sheetId: string,
+): Promise<PlacementSheetDetailResponse> {
+  return apiFetch<PlacementSheetDetailResponse>(`/placement/sheets/${sheetId}`);
+}
+
+export function getPlacementSummary(
+  sheetId: string,
+  asOf?: string,
+): Promise<PlacementSummaryResponse> {
+  const qs = new URLSearchParams({ sheetId });
+  if (asOf) qs.set("asOf", asOf);
+  return apiFetch<PlacementSummaryResponse>(
+    `/placement/summary?${qs.toString()}`,
+  );
+}
+
+export function logPlacementSession(
+  payload: LogPlacementSessionPayload,
+): Promise<{
+  idempotent?: boolean;
+  attempts: PlacementAttemptRecord[];
+  summary: PlacementSummaryResponse;
+}> {
+  return apiFetch("/placement/sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function correctPlacementAttempt(
+  attemptId: string,
+  payload: {
+    outcome: PlacementOutcome;
+    actualDate?: string;
+    isRevisit?: boolean;
+    note?: string;
+  },
+): Promise<{
+  attempt: PlacementAttemptRecord;
+  summary: PlacementSummaryResponse;
+}> {
+  return apiFetch(`/placement/attempts/${attemptId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 }
