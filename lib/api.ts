@@ -1,6 +1,9 @@
 export type ApiErrorCode =
   | "unauthorized"
   | "throttled"
+  | "conflict"
+  | "bad_request"
+  | "not_found"
   | "backend_unavailable"
   | "unknown";
 
@@ -9,6 +12,7 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: ApiErrorCode,
     message: string,
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -26,6 +30,14 @@ export interface AuthSessionResponse {
   };
 }
 
+export interface CeReadinessLevel {
+  level: string;
+  label: string;
+  status: string;
+  basis: string;
+  progressPercent: number | null;
+}
+
 export interface CeHomeResponse {
   currentChapter: {
     id: string;
@@ -36,12 +48,256 @@ export interface CeHomeResponse {
     nextAction: string;
     manualConfidence: number | null;
   } | null;
-  levels: Array<{
-    level: string;
-    label: string;
+  levels: CeReadinessLevel[];
+}
+
+export interface CeChapterSummary {
+  id: string;
+  subject: string;
+  subjectCategory: string;
+  chapterOrder: number;
+  code: string;
+  title: string;
+  syllabusScope: string;
+  sourceReference: string;
+  isVerifiedCurriculum: boolean;
+  milestoneId: string | null;
+  approvedDeadline: string | null;
+  currentPass: number;
+  firstPassCompletedOn: string | null;
+  manualConfidence: number | null;
+  nextAction: string;
+  pendingRevisionCount: number;
+}
+
+export interface CeAssignment {
+  id: string;
+  passNumber: number;
+  kind: string;
+  resourceName: string;
+  itemRange: string | null;
+  targetCount: number;
+  completedCount: number;
+  bookmark: string | null;
+  nextSequentialItem: string | null;
+  flaggedItems: string[];
+  milestoneId: string | null;
+  approvedDeadline: string | null;
+}
+
+export interface CeRevision {
+  id: string;
+  chapterId: string;
+  revisionNumber: number;
+  status: string;
+  proposedDate: string | null;
+  approvedDate: string | null;
+  completedOn: string | null;
+  milestoneId: string | null;
+  proposalId: string | null;
+  hagenRunId: string | null;
+  rationale?: string | null;
+}
+
+export interface CeSessionItem {
+  id: string;
+  sessionId: string;
+  assignmentId: string;
+  progressEntryId: string | null;
+  inputMode: "delta" | "total_reached";
+  quantityDelta: number;
+  bookmark: string | null;
+  flaggedItems: string[];
+  createdAt: string;
+}
+
+export interface CeSession {
+  id: string;
+  actualDate: string;
+  recordedAt: string;
+  manualConfidence: number | null;
+  note: string | null;
+  items: CeSessionItem[];
+}
+
+export interface CeChapterDetail extends CeChapterSummary {
+  assignments: CeAssignment[];
+  revisions: CeRevision[];
+  sessions: CeSession[];
+}
+
+export interface CeReadinessResponse {
+  levels: CeReadinessLevel[];
+}
+
+export interface WeeklyReviewResponse {
+  cached: boolean;
+  id: string;
+  calculatedAt: string;
+  proseStatus: string;
+  proseBriefing: string | null;
+  weekStart: string;
+  asOfDate: string;
+  privacy: boolean;
+  planVersionNumber: number;
+  ce: {
+    verdict: string;
+    chapterProgress: {
+      totalChapters: number;
+      firstPassCompleted: number;
+    };
+    forecastSyllabusFinish: string | null;
+    protectedTargetDate: string | null;
+    revisionRunwayDays: number | null;
+    readinessLevels: CeReadinessLevel[];
+  };
+  placement: {
+    verdict: string;
+    targetDate: string | null;
+    uniqueSolvedCount: number;
+    totalProblems: number;
+    recentPacePerWeek: number;
+    requiredPacePerWeek: number;
+    estimatedFinishDate: string | null;
+    forecastStatus: string;
+    nextMilestone: {
+      id: string;
+      code: string;
+      title: string;
+      status: string;
+    } | null;
+  };
+  social: {
+    verdict: string;
+    openPromisesCount: number;
+    waitingForReplyCount: number;
+    confirmedPlansCount: number;
+    confirmedPlans: Array<{
+      id: string;
+      scheduledDate: string;
+      personName: string;
+      description: string;
+    }>;
+  };
+  overall?: {
+    usableSlackDays?: number;
+    stillOpenOverdue?: number;
+    completedLate?: number;
+    deliberatelyPostponedCount?: number;
+    nextDecision?: string | null;
+  };
+}
+
+export interface SocialHomeResponse {
+  privacy: boolean;
+  pinnedPerson: {
+    id: string;
+    name: string;
+    stage: string;
+    rating: number | null;
+  } | null;
+  openFollowUpCount: number;
+  nextConfirmedPlan: {
+    id: string;
+    scheduledDate: string;
+    description: string;
+  } | null;
+}
+
+export interface CalendarDay {
+  date: string;
+  purpose: string;
+  consumedAsContingency: boolean;
+  capacityUnits: number;
+  usedUnits: number;
+  remainingUnits: number;
+  items: Array<{
+    milestoneId: string;
+    code: string;
+    title: string;
     status: string;
-    basis: string;
-    progressPercent: number | null;
+    allocatedUnits: number;
+  }>;
+  socialItems: Array<{
+    id: string;
+    personName?: string;
+    description: string;
+    kind: string;
+    state: string;
+  }>;
+}
+
+export interface CalendarResponse {
+  planVersionId: string;
+  versionNumber: number;
+  from: string;
+  to: string;
+  days: CalendarDay[];
+}
+
+export interface PlanCompareResponse {
+  baseVersionNumber: number;
+  currentVersionNumber: number;
+  milestones?: Array<{
+    milestoneId: string;
+    code: string;
+    title: string;
+    agreedDeadline: string | null;
+    currentDeadline: string | null;
+    completedOn: string | null;
+    completedLate: boolean;
+    daysLate: number;
+    postponementCount: number;
+    wasPostponed: boolean;
+  }>;
+}
+
+export interface LogCeSessionPayload {
+  chapterId: string;
+  actualDate: string;
+  manualConfidence?: number;
+  note?: string;
+  clientRequestId: string;
+  items: Array<{
+    assignmentId: string;
+    inputMode: "delta" | "total_reached";
+    quantity: number;
+    bookmark?: string;
+    flaggedItems?: string[];
+  }>;
+}
+
+export interface CorrectCeSessionPayload {
+  clientRequestId: string;
+  actualDate?: string;
+  manualConfidence?: number;
+  note?: string;
+  items: Array<{
+    assignmentId: string;
+    inputMode: "delta" | "total_reached";
+    quantity: number;
+    bookmark?: string;
+    flaggedItems?: string[];
+  }>;
+}
+
+export interface CeSessionMutationResponse {
+  idempotent?: boolean;
+  session: CeSession;
+  chapter?: CeChapterDetail;
+  consequences?: string[];
+}
+
+export interface HagenProposalDetail {
+  id: string;
+  runId: string;
+  status: string;
+  summary?: string | null;
+  options: Array<{
+    id: string;
+    label: string;
+    description?: string;
+    kind?: string;
   }>;
 }
 
@@ -67,9 +323,15 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
+    let details: unknown;
     try {
-      const data = (await res.json()) as { message?: string };
-      if (data.message) msg = data.message;
+      const data = (await res.json()) as { message?: string | string[] };
+      details = data;
+      if (Array.isArray(data.message)) {
+        msg = data.message.join("; ");
+      } else if (data.message) {
+        msg = data.message;
+      }
     } catch {
       // ignore non-JSON error body
     }
@@ -79,10 +341,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         ? "unauthorized"
         : res.status === 429
           ? "throttled"
-          : res.status === 503
-            ? "backend_unavailable"
-            : "unknown";
-    throw new ApiError(res.status, code, msg);
+          : res.status === 409
+            ? "conflict"
+            : res.status === 400
+              ? "bad_request"
+              : res.status === 404
+                ? "not_found"
+                : res.status === 503
+                  ? "backend_unavailable"
+                  : "unknown";
+    throw new ApiError(res.status, code, msg, details);
   }
 
   return (await res.json()) as T;
@@ -109,4 +377,118 @@ export function logoutSession(): Promise<{ ok: boolean }> {
 
 export function getCeHome(): Promise<CeHomeResponse> {
   return apiFetch<CeHomeResponse>("/ce/home");
+}
+
+export function getCeChapters(): Promise<CeChapterSummary[]> {
+  return apiFetch<CeChapterSummary[]>("/ce/chapters");
+}
+
+export function getCeChapterDetail(chapterId: string): Promise<CeChapterDetail> {
+  return apiFetch<CeChapterDetail>(`/ce/chapters/${chapterId}`);
+}
+
+export function getCeReadiness(): Promise<CeReadinessResponse> {
+  return apiFetch<CeReadinessResponse>("/ce/readiness");
+}
+
+export function logCeSession(
+  payload: LogCeSessionPayload,
+): Promise<CeSessionMutationResponse> {
+  return apiFetch<CeSessionMutationResponse>("/ce/sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function correctCeSession(
+  sessionId: string,
+  payload: CorrectCeSessionPayload,
+): Promise<CeSessionMutationResponse> {
+  return apiFetch<CeSessionMutationResponse>(`/ce/sessions/${sessionId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function completeCeChapterFirstPass(
+  chapterId: string,
+  payload: { actualDate: string; intervalDays: number },
+): Promise<{
+  idempotent?: boolean;
+  chapter: CeChapterDetail;
+  revision: CeRevision;
+  proposalId?: string | null;
+  hagenRunId?: string | null;
+}> {
+  return apiFetch(`/ce/chapters/${chapterId}/complete`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function completeCeRevision(
+  revisionId: string,
+  payload: { actualDate: string },
+): Promise<{
+  idempotent?: boolean;
+  revision: CeRevision;
+}> {
+  return apiFetch(`/ce/revisions/${revisionId}/complete`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getHagenProposal(
+  proposalId: string,
+): Promise<HagenProposalDetail> {
+  return apiFetch<HagenProposalDetail>(`/hagen/proposals/${proposalId}`);
+}
+
+export function approveHagenProposal(
+  proposalId: string,
+  payload: {
+    optionId: string;
+    idempotencyKey: string;
+    approvalReason: string;
+  },
+): Promise<{ ok?: boolean; idempotent?: boolean; proposal?: HagenProposalDetail }> {
+  return apiFetch(`/hagen/proposals/${proposalId}/approve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getWeeklyReview(
+  privacy = false,
+): Promise<WeeklyReviewResponse> {
+  return apiFetch<WeeklyReviewResponse>(
+    `/weekly-review?privacy=${privacy ? "true" : "false"}`,
+  );
+}
+
+export function getSocialHome(privacy = false): Promise<SocialHomeResponse> {
+  return apiFetch<SocialHomeResponse>(
+    `/social/home?privacy=${privacy ? "true" : "false"}`,
+  );
+}
+
+export function getCalendar(
+  from: string,
+  to: string,
+  options?: { workspace?: string; privacy?: boolean },
+): Promise<CalendarResponse> {
+  const params = new URLSearchParams({
+    from,
+    to,
+    privacy: options?.privacy ? "true" : "false",
+  });
+  if (options?.workspace) {
+    params.set("workspace", options.workspace);
+  }
+  return apiFetch<CalendarResponse>(`/calendar?${params.toString()}`);
+}
+
+export function getPlanCompare(): Promise<PlanCompareResponse> {
+  return apiFetch<PlanCompareResponse>("/plans/compare");
 }
