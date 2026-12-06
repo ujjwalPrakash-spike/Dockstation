@@ -1,11 +1,10 @@
-import { ProtectedWorkspacePage } from "@/components/shell/ProtectedWorkspacePage";
+import { AuthGate } from "@/components/auth/AuthGate";
+import { CeOverviewView } from "@/components/ce/CeOverviewView";
 
 export default function CePage() {
   return (
-    <ProtectedWorkspacePage
-      title="Civil Engineering Prep"
-      phase="Phase 8"
-      summary="Full chapter inventory, study burst logging, session corrections, mock evidence, and revision scheduling arrive in Phase 8."
-    />
+    <AuthGate>
+      <CeOverviewView />
+    </AuthGate>
   );
 }

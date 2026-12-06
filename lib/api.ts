@@ -90,13 +90,13 @@ export interface CeRevision {
   chapterId: string;
   revisionNumber: number;
   status: string;
-  proposedDate: string | null;
-  approvedDate: string | null;
+  suggestedDate: string | null;
+  approvedDate?: string | null;
   completedOn: string | null;
   milestoneId: string | null;
   proposalId: string | null;
-  hagenRunId: string | null;
-  rationale?: string | null;
+  hagenRunId?: string | null;
+  policyBasis?: string | null;
 }
 
 export interface CeSessionItem {
@@ -104,7 +104,7 @@ export interface CeSessionItem {
   sessionId: string;
   assignmentId: string;
   progressEntryId: string | null;
-  inputMode: "delta" | "total_reached";
+  inputMode: "delta" | "cumulative";
   quantityDelta: number;
   bookmark: string | null;
   flaggedItems: string[];
@@ -260,8 +260,8 @@ export interface LogCeSessionPayload {
   clientRequestId: string;
   items: Array<{
     assignmentId: string;
-    inputMode: "delta" | "total_reached";
-    quantity: number;
+    inputMode: "delta" | "cumulative";
+    value: number;
     bookmark?: string;
     flaggedItems?: string[];
   }>;
@@ -269,13 +269,11 @@ export interface LogCeSessionPayload {
 
 export interface CorrectCeSessionPayload {
   clientRequestId: string;
-  actualDate?: string;
-  manualConfidence?: number;
   note?: string;
   items: Array<{
     assignmentId: string;
-    inputMode: "delta" | "total_reached";
-    quantity: number;
+    inputMode: "delta" | "cumulative";
+    value: number;
     bookmark?: string;
     flaggedItems?: string[];
   }>;
@@ -443,6 +441,22 @@ export function getHagenProposal(
   proposalId: string,
 ): Promise<HagenProposalDetail> {
   return apiFetch<HagenProposalDetail>(`/hagen/proposals/${proposalId}`);
+}
+
+export function approveScheduleProposal(
+  proposalId: string,
+  payload: {
+    idempotencyKey: string;
+    approvalReason: string;
+  },
+): Promise<{
+  idempotent?: boolean;
+  planVersion?: { id: string; versionNumber: number };
+}> {
+  return apiFetch(`/plans/proposals/${proposalId}/approve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function approveHagenProposal(
