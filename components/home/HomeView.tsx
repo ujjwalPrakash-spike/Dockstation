@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -62,6 +62,11 @@ export function HomeView() {
     useState<SectionState<SocialHomeResponse>>(INITIAL_SECTION);
   const [calendar, setCalendar] =
     useState<SectionState<CalendarResponse>>(INITIAL_SECTION);
+  const requestSeqRef = useRef(0);
+  const privacyRef = useRef(privacy);
+  useEffect(() => {
+    privacyRef.current = privacy;
+  }, [privacy]);
 
   const handleError = useCallback(
     (err: unknown, fallback: string): string | null => {
@@ -78,6 +83,9 @@ export function HomeView() {
     async (options?: { silent?: boolean; privacyFlag?: boolean }) => {
       const silent = options?.silent ?? false;
       const priv = options?.privacyFlag ?? privacy;
+      const seq = ++requestSeqRef.current;
+      const isStale = () =>
+        seq !== requestSeqRef.current || priv !== privacyRef.current;
 
       if (!silent) {
         setCeHome((prev) => ({ ...prev, loading: true, error: null }));
@@ -91,6 +99,7 @@ export function HomeView() {
         getWeeklyReview(priv),
         getSocialHome(priv),
       ]);
+      if (isStale()) return;
 
       let activeChapterId: string | null = null;
       if (ceRes.status === "fulfilled") {
@@ -133,6 +142,7 @@ export function HomeView() {
           : Promise.resolve(null),
         getCalendar(weekStart, addDaysIso(weekStart, 6), { privacy: priv }),
       ]);
+      if (isStale()) return;
 
       if (detailRes.status === "fulfilled") {
         setChapterDetail(detailRes.value);
