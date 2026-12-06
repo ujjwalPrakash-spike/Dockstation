@@ -13,11 +13,19 @@ async function proxyRequest(
   // Enforce same-origin on mutating requests
   if (MUTATING_METHODS.has(req.method.toUpperCase())) {
     const origin = req.headers.get("origin");
-    if (origin && origin !== req.nextUrl.origin) {
-      return NextResponse.json(
-        { message: "Cross-origin request rejected" },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
-      );
+    if (origin) {
+      const host =
+        req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+      const proto =
+        req.headers.get("x-forwarded-proto") ??
+        req.nextUrl.protocol.replace(/:$/, "");
+      const expectedOrigin = host ? `${proto}://${host}` : req.nextUrl.origin;
+      if (origin !== expectedOrigin && origin !== req.nextUrl.origin) {
+        return NextResponse.json(
+          { message: "Cross-origin request rejected" },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        );
+      }
     }
   }
 
