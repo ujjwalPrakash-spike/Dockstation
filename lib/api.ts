@@ -302,17 +302,71 @@ export interface CeSessionMutationResponse {
   consequences?: string[];
 }
 
+export interface HagenOptionSummary {
+  optionId: string;
+  label: string;
+  kind: "apply_schedule" | "keep_current";
+  datesFreed: string[];
+  bufferDaysConsumed: number;
+  remainingBufferDays: number;
+  protectedConflicts: string[];
+  movedMilestones: Array<{
+    code: string;
+    fromStart: string;
+    fromDue: string;
+    toStart: string;
+    toDue: string;
+  }>;
+}
+
 export interface HagenProposalDetail {
   id: string;
   runId: string;
   status: string;
+  factRevision?: string;
+  selectedOptionId?: string | null;
   summary?: string | null;
-  options: Array<{
-    id: string;
-    label: string;
-    description?: string;
-    kind?: string;
-  }>;
+  options: HagenOptionSummary[];
+}
+
+export interface HagenRunRecord {
+  id: string;
+  trigger: string;
+  originalRequest: string;
+  contextCutoff: string;
+  inputVersion: number;
+  parentRunId: string | null;
+  status:
+    | "queued"
+    | "running"
+    | "retry_wait"
+    | "paused_credential"
+    | "cancelled"
+    | "completed"
+    | "failed";
+  lastStep: string | null;
+  attemptCount: number;
+  repairAttempts: number;
+  nextRetryAt: string | null;
+  errorCategory: string | null;
+  sanitizedError: string | null;
+  model: string | null;
+  validatedOutput: {
+    summary?: string;
+    recommendation?: string;
+    alreadyFree?: boolean;
+    needsClarification?: boolean;
+    clarificationQuestion?: string;
+    proseSource?: string;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HagenRunStatusResponse {
+  idempotent?: boolean;
+  run: HagenRunRecord;
+  proposals: HagenProposalDetail[];
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -457,6 +511,35 @@ export function getHagenProposal(
   proposalId: string,
 ): Promise<HagenProposalDetail> {
   return apiFetch<HagenProposalDetail>(`/hagen/proposals/${proposalId}`);
+}
+
+export function createHagenRun(payload: {
+  trigger?: "free_text" | "chapter_completed" | "weekly_briefing" | "follow_up";
+  originalRequest: string;
+  parentRunId?: string;
+  clientRequestId?: string;
+  runInline?: boolean;
+}): Promise<HagenRunStatusResponse> {
+  return apiFetch<HagenRunStatusResponse>("/hagen/runs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getHagenRun(runId: string): Promise<HagenRunStatusResponse> {
+  return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}`);
+}
+
+export function cancelHagenRun(runId: string): Promise<HagenRunStatusResponse> {
+  return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function resumeHagenRun(runId: string): Promise<HagenRunStatusResponse> {
+  return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}/resume`, {
+    method: "POST",
+  });
 }
 
 export function approveScheduleProposal(
