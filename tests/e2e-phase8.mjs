@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const CDP_HTTP = "http://127.0.0.1:9222";
-const FRONTEND_URL = "http://127.0.0.1:3001";
+const FRONTEND_URL = process.env.FRONTEND_URL ?? "http://127.0.0.1:3001";
 const OUT_DIR =
   "/home/ujjwal/Desktop/Curr Project/Dockstation/dockstation-frontend/docs/design/verification";
 
