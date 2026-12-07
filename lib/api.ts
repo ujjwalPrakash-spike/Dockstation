@@ -305,6 +305,7 @@ export interface CeSessionMutationResponse {
 export interface HagenOptionSummary {
   optionId: string;
   label: string;
+  explanation?: string;
   kind: "apply_schedule" | "keep_current";
   datesFreed: string[];
   bufferDaysConsumed: number;
@@ -358,6 +359,28 @@ export interface HagenRunRecord {
     needsClarification?: boolean;
     clarificationQuestion?: string;
     proseSource?: string;
+    intent?: string;
+    missingPlan?: boolean;
+    readOnlySimulation?: boolean;
+    singleOptionReason?: string | null;
+    dateRange?: { from: string; to: string } | null;
+    undoAction?: { type: string; chapterCode?: string; undone?: boolean } | null;
+    selectedOptionPreview?: {
+      proposalId: string;
+      optionId: string;
+      label: string;
+      recalculated: boolean;
+      requiresApproval: boolean;
+      movedMilestones: Array<{
+        code: string;
+        fromStart: string;
+        fromDue: string;
+        toStart: string;
+        toDue: string;
+      }>;
+      datesFreed: string[];
+    } | null;
+    simulatedOptions?: HagenOptionSummary[];
   } | null;
   createdAt: string;
   updatedAt: string;
@@ -538,6 +561,12 @@ export function cancelHagenRun(runId: string): Promise<HagenRunStatusResponse> {
 
 export function resumeHagenRun(runId: string): Promise<HagenRunStatusResponse> {
   return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}/resume`, {
+    method: "POST",
+  });
+}
+
+export function undoHagenRun(runId: string): Promise<HagenRunStatusResponse> {
+  return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}/undo`, {
     method: "POST",
   });
 }

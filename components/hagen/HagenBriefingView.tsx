@@ -6,6 +6,7 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  RotateCcw,
   Send,
   XCircle,
 } from "lucide-react";
@@ -24,11 +25,13 @@ import { HagenPlanReview } from "@/components/hagen/HagenPlanReview";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
+  approveHagenProposal,
   cancelHagenRun,
   createHagenRun,
   getHagenRun,
   getWeeklyReview,
   resumeHagenRun,
+  undoHagenRun,
   type HagenRunStatusResponse,
   type WeeklyReviewResponse,
 } from "@/lib/api";
@@ -57,6 +60,10 @@ export function HagenBriefingView() {
   const [promptText, setPromptText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [approvingSelection, setApprovingSelection] = useState(false);
+  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  const selectionKeyRef = useRef<string | null>(null);
   const [runState, setRunState] = useState<HagenRunStatusResponse | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(() => {
     if (urlRunId) return urlRunId;
@@ -225,11 +232,78 @@ export function HagenBriefingView() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const parentId =
-      runState?.run.validatedOutput?.needsClarification && runState.run.id
-        ? runState.run.id
-        : undefined;
+    const parentId = runState?.run.id ?? activeRunId ?? undefined;
+    setSelectionNotice(null);
+    selectionKeyRef.current = null;
     await submitRunRequest(promptText, parentId);
+  }
+
+  function handleNewTopic() {
+    setActiveRunId(null);
+    setRunState(null);
+    setSubmitError(null);
+    setSelectionNotice(null);
+    selectionKeyRef.current = null;
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STORAGE_RUN_KEY);
+    }
+    router.replace("/hagen", { scroll: false });
+  }
+
+  async function handleUndoCompletion() {
+    if (!run?.id || undoing) return;
+    setUndoing(true);
+    setSubmitError(null);
+    try {
+      const res = await undoHagenRun(run.id);
+      setRunState(res);
+      await loadWeeklyReview({ silent: true, privacyFlag: privacy });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "unauthorized") {
+        markExpired();
+        return;
+      }
+      setSubmitError(
+        err instanceof Error ? err.message : "Unable to undo completion.",
+      );
+    } finally {
+      setUndoing(false);
+    }
+  }
+
+  async function handleApproveSelectedPreview() {
+    const preview = validated?.selectedOptionPreview;
+    if (!preview || approvingSelection) return;
+    if (!selectionKeyRef.current) {
+      selectionKeyRef.current = `${preview.proposalId}:${preview.optionId}:${crypto.randomUUID()}`;
+    }
+    setApprovingSelection(true);
+    setSubmitError(null);
+    setSelectionNotice(null);
+    try {
+      await approveHagenProposal(preview.proposalId, {
+        optionId: preview.optionId,
+        idempotencyKey: selectionKeyRef.current,
+        approvalReason: preview.label,
+      });
+      setSelectionNotice(
+        `Approved: ${preview.label}. Calendar and Weekly Review refreshed.`,
+      );
+      await loadWeeklyReview({ silent: true, privacyFlag: privacy });
+      if (activeRunId) await fetchRunById(activeRunId);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "unauthorized") {
+        markExpired();
+        return;
+      }
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "Unable to apply selected proposal option.",
+      );
+    } finally {
+      setApprovingSelection(false);
+    }
   }
 
   async function handleCancelRun() {
@@ -528,6 +602,16 @@ export function HagenBriefingView() {
                   : "Ask Hagen"}
             </span>
           </button>
+          {(run || activeRunId) && (
+            <button
+              type="button"
+              onClick={handleNewTopic}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded border border-outline-variant bg-surface text-[13px] text-on-surface-variant hover:text-on-surface"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              <span>New topic</span>
+            </button>
+          )}
         </form>
 
         {submitError && (
@@ -589,34 +673,65 @@ export function HagenBriefingView() {
                 {run.nextRetryAt
                   ? ` · Next attempt at ${new Date(run.nextRetryAt).toLocaleTimeString()}`
                   : ""}
-                {run.sanitizedError ? ` · ${run.sanitizedError}` : ""}
               </p>
             )}
 
             {run.status === "paused_credential" && (
               <p className="text-[13px] text-on-surface">
-                Paused on Gemini credentials ({run.sanitizedError ?? "auth required"}). Fix credentials and click Resume run.
+                Paused on Gemini configuration. Fix credentials and click Resume run.
               </p>
             )}
 
             {run.status === "failed" && (
               <p className="text-[13px] text-on-surface">
-                Run failed ({run.errorCategory ?? "error"}):{" "}
-                {run.sanitizedError ?? "Unable to complete request."}
+                Unable to complete request ({run.errorCategory ?? "error"}).
               </p>
             )}
 
             {/* Plain-text model / deterministic narrative */}
             {validated?.summary && (
-              <div className="rounded border border-outline-variant/70 bg-surface p-3.5 flex flex-col gap-1 text-[13px]">
-                <span className="text-[11px] font-medium text-on-surface-variant">
-                  {run.model ?? "Hagen summary"}
-                </span>
+              <div className="rounded border border-outline-variant/70 bg-surface p-3.5 flex flex-col gap-1.5 text-[13px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-on-surface-variant">
+                    {run.model && run.model !== "deterministic-policy"
+                      ? run.model
+                      : "Hagen"}
+                  </span>
+                  {validated.dateRange && (
+                    <span className="text-[11px] text-on-surface-variant tabular-nums">
+                      {validated.dateRange.from} to {validated.dateRange.to}
+                    </span>
+                  )}
+                </div>
                 <p className="text-on-surface">{validated.summary}</p>
                 {validated.recommendation && (
                   <p className="text-on-surface-variant">
                     {validated.recommendation}
                   </p>
+                )}
+                {validated.singleOptionReason && (
+                  <p className="text-[12px] text-on-surface-variant">
+                    {validated.singleOptionReason}
+                  </p>
+                )}
+                {validated.undoAction && (
+                  <div className="pt-1 flex items-center gap-2">
+                    {validated.undoAction.undone ? (
+                      <span className="text-[12px] font-medium text-on-surface-variant">
+                        Completion undone.
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={undoing}
+                        onClick={() => void handleUndoCompletion()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline-variant bg-surface-container/50 text-[12px] font-medium text-on-surface hover:bg-surface-container disabled:opacity-60"
+                      >
+                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                        <span>{undoing ? "Undoing..." : "Undo completion"}</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -628,10 +743,92 @@ export function HagenBriefingView() {
               </div>
             )}
 
+            {validated?.missingPlan && (
+              <div className="rounded border border-outline-variant bg-surface p-3.5 text-[13px] text-on-surface">
+                <strong>No plan yet:</strong> I don&apos;t have a plan for that
+                date yet.
+              </div>
+            )}
+
             {validated?.needsClarification && validated.clarificationQuestion && (
               <div className="rounded border border-primary bg-surface p-3.5 text-[13px] text-on-surface">
                 <strong>Clarification needed:</strong>{" "}
                 {validated.clarificationQuestion}
+              </div>
+            )}
+
+            {validated?.readOnlySimulation &&
+              validated.simulatedOptions &&
+              validated.simulatedOptions.length > 0 && (
+                <div className="rounded border border-outline-variant bg-surface p-3.5 flex flex-col gap-2 text-[13px]">
+                  <span className="text-[11px] font-medium text-on-surface-variant">
+                    Read-only impact forecast (no calendar changes applied)
+                  </span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {validated.simulatedOptions.map((opt) => (
+                      <div
+                        key={opt.optionId}
+                        className="rounded border border-outline-variant/70 p-2.5 flex flex-col gap-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-on-surface">
+                            {opt.label}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant tabular-nums">
+                            {opt.remainingBufferDays}d slack left
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-on-surface-variant">
+                          {opt.explanation ??
+                            `${opt.bufferDaysConsumed} buffer day(s) used; ${opt.movedMilestones.length} milestone(s) moved.`}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {validated?.selectedOptionPreview && (
+              <div className="rounded border border-primary bg-surface p-3.5 flex flex-col gap-2.5 text-[13px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-on-surface">
+                    Ready to apply: {validated.selectedOptionPreview.label}
+                  </span>
+                  {validated.selectedOptionPreview.recalculated && (
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">
+                      Recalculated against latest plan
+                    </span>
+                  )}
+                </div>
+                {validated.selectedOptionPreview.movedMilestones.length > 0 && (
+                  <ul className="text-[12px] text-on-surface-variant flex flex-col gap-1 tabular-nums">
+                    {validated.selectedOptionPreview.movedMilestones.map((m) => (
+                      <li key={m.code}>
+                        {m.code}: {m.fromDue} → {m.toDue}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {selectionNotice ? (
+                  <p className="text-[12px] font-medium text-on-surface">
+                    {selectionNotice}
+                  </p>
+                ) : (
+                  <div>
+                    <button
+                      type="button"
+                      disabled={approvingSelection}
+                      onClick={() => void handleApproveSelectedPreview()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary text-[12px] font-medium disabled:opacity-60"
+                    >
+                      <span>
+                        {approvingSelection
+                          ? "Applying..."
+                          : "Approve selected option"}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
