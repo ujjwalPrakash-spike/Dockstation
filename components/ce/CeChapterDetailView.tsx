@@ -20,7 +20,12 @@ import {
   type CeSessionMutationResponse,
   type PlanCompareResponse,
 } from "@/lib/api";
-import { addDaysIso, formatConfidence, formatIsoDate } from "@/lib/format";
+import {
+  addDaysIso,
+  formatConfidence,
+  formatIsoDate,
+  getTodayKolkataIso,
+} from "@/lib/format";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
 interface CeChapterDetailViewProps {
@@ -35,16 +40,17 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
   const [calendarDatesByMilestone, setCalendarDatesByMilestone] = useState<
     Record<string, string>
   >({});
-  const [asOfDate, setAsOfDate] = useState("2026-12-07");
+  const [asOfDate, setAsOfDate] = useState(() => getTodayKolkataIso());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sectionError, setSectionError] = useState<string | null>(null);
 
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<CeSession | null>(null);
   const [consequences, setConsequences] = useState<string[]>([]);
   const logTriggerRef = useRef<HTMLButtonElement>(null);
 
-  const [completeDate, setCompleteDate] = useState("2026-12-10");
+  const [completeDate, setCompleteDate] = useState(() => getTodayKolkataIso());
   const [intervalDays, setIntervalDays] = useState("3");
   const [completing, setCompleting] = useState(false);
   const [completeFeedback, setCompleteFeedback] = useState<string | null>(null);
@@ -56,22 +62,34 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
         setError(null);
       }
       try {
-        const [detail, wrRes, compareRes] = await Promise.all([
+        const [detail, wrSettled, cmpSettled] = await Promise.all([
           getCeChapterDetail(chapterId),
-          getWeeklyReview(false).catch(() => null),
-          getPlanCompare().catch(() => null),
+          getWeeklyReview(false).then(
+            (v) => ({ ok: true as const, value: v }),
+            () => ({ ok: false as const }),
+          ),
+          getPlanCompare().then(
+            (v) => ({ ok: true as const, value: v }),
+            () => ({ ok: false as const }),
+          ),
         ]);
-        const today = wrRes?.asOfDate || "2026-12-07";
+        const today =
+          wrSettled.ok && wrSettled.value?.asOfDate
+            ? wrSettled.value.asOfDate
+            : getTodayKolkataIso();
         setAsOfDate(today);
         setChapter(detail);
-        setCompare(compareRes);
+        setCompare(cmpSettled.ok ? cmpSettled.value : null);
 
-        const calRes = await getCalendar(today, addDaysIso(today, 35), {
+        const calSettled = await getCalendar(today, addDaysIso(today, 35), {
           workspace: "ce",
-        }).catch(() => null);
+        }).then(
+          (v) => ({ ok: true as const, value: v }),
+          () => ({ ok: false as const }),
+        );
         const map: Record<string, string> = {};
-        if (calRes) {
-          for (const day of calRes.days) {
+        if (calSettled.ok) {
+          for (const day of calSettled.value.days) {
             for (const item of day.items) {
               if (!map[item.milestoneId]) {
                 map[item.milestoneId] = day.date;
@@ -80,6 +98,10 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
           }
         }
         setCalendarDatesByMilestone(map);
+        const errs: string[] = [];
+        if (!cmpSettled.ok) errs.push("Couldn't load deadline comparison.");
+        if (!calSettled.ok) errs.push("Couldn't load CE calendar dates.");
+        setSectionError(errs.length > 0 ? errs.join(" ") : null);
         setError(null);
       } catch (err) {
         if (err instanceof ApiError && err.code === "unauthorized") {
@@ -214,6 +236,21 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
         </div>
       ) : chapter ? (
         <>
+          {sectionError && (
+            <div
+              role="alert"
+              className="rounded border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3 text-[13px]"
+            >
+              <span>{sectionError}</span>
+              <button
+                type="button"
+                onClick={() => void loadDetail(false)}
+                className="px-3 py-1 rounded border border-outline-variant bg-surface text-[12px] font-medium"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {/* Chapter Hero */}
           <section className="flex flex-col gap-4 pb-6 border-b border-outline-variant">
             <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -282,10 +319,12 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
               </div>
               <div>
                 <div className="text-[11px] text-on-surface-variant">
-                  Manual confidence
+                  My confidence (self-rating)
                 </div>
                 <div className="font-medium text-on-surface mt-0.5">
-                  {formatConfidence(chapter.manualConfidence)}
+                  {chapter.manualConfidence != null
+                    ? `My confidence · ${chapter.manualConfidence}/5`
+                    : "Unrated"}
                 </div>
               </div>
             </div>

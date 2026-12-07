@@ -35,6 +35,7 @@ import {
   extractHttpUrl,
   formatConfidence,
   formatIsoDate,
+  getTodayKolkataIso,
 } from "@/lib/format";
 import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
@@ -110,7 +111,7 @@ export function HomeView() {
         if (msg) setCeHome((prev) => ({ ...prev, loading: false, error: msg }));
       }
 
-      let weekStart = "2026-12-07";
+      let weekStart = getTodayKolkataIso();
       if (wrRes.status === "fulfilled") {
         setWeeklyReview({ data: wrRes.value, loading: false, error: null });
         weekStart = wrRes.value.asOfDate || wrRes.value.weekStart;
@@ -427,10 +428,12 @@ export function HomeView() {
                   </div>
                   <div>
                     <div className="text-on-surface-variant text-[12px]">
-                      Manual confidence
+                      My confidence (self-rating)
                     </div>
                     <div className="font-medium text-on-surface mt-0.5">
-                      {formatConfidence(currentChapter.manualConfidence)}
+                      {currentChapter.manualConfidence != null
+                        ? `My confidence · ${currentChapter.manualConfidence}/5`
+                        : "Unrated"}
                     </div>
                   </div>
                 </div>

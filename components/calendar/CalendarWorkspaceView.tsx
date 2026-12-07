@@ -24,7 +24,12 @@ import {
   type CeChapterSummary,
   type PlanCompareResponse,
 } from "@/lib/api";
-import { addDaysIso, formatIsoDate } from "@/lib/format";
+import {
+  addDaysIso,
+  formatIsoDate,
+  getMondayOfWeekIso,
+  getTodayKolkataIso,
+} from "@/lib/format";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
 interface CalendarWorkspaceViewProps {
@@ -49,15 +54,18 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
   const { signOut, markExpired } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [privacy, setPrivacy] = useState(false);
-  const [weekStart, setWeekStart] = useState("2026-12-07");
-  const [selectedDay, setSelectedDay] = useState("2026-12-07");
-  const [asOfDate, setAsOfDate] = useState("2026-12-07");
+  const [weekStart, setWeekStart] = useState(() =>
+    getMondayOfWeekIso(getTodayKolkataIso()),
+  );
+  const [selectedDay, setSelectedDay] = useState(() => getTodayKolkataIso());
+  const [asOfDate, setAsOfDate] = useState(() => getTodayKolkataIso());
 
   const [calendar, setCalendar] = useState<CalendarResponse | null>(null);
   const [compare, setCompare] = useState<PlanCompareResponse | null>(null);
   const [ceChapters, setCeChapters] = useState<CeChapterSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sectionErrors, setSectionErrors] = useState<string[]>([]);
 
   const requestSeqRef = useRef(0);
   const privacyRef = useRef(privacy);
@@ -81,23 +89,37 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
       }
 
       try {
-        const [calRes, cmpRes, chRes, wrRes] = await Promise.all([
-          getCalendar(weekStart, weekEnd, {
-            workspace: mode === "ce" ? "ce" : undefined,
-            privacy: priv,
-          }),
-          getPlanCompare().catch(() => null),
-          getCeChapters().catch(() => []),
-          getWeeklyReview(priv).catch(() => null),
+        const calRes = await getCalendar(weekStart, weekEnd, {
+          workspace: mode === "ce" ? "ce" : undefined,
+          privacy: priv,
+        });
+        if (isStale()) return;
+
+        const [cmpSettled, chSettled, wrSettled] = await Promise.allSettled([
+          getPlanCompare(),
+          getCeChapters(),
+          getWeeklyReview(priv),
         ]);
         if (isStale()) return;
 
+        const nextSectionErrors: string[] = [];
         setCalendar(calRes);
-        setCompare(cmpRes);
-        setCeChapters(chRes);
-        if (wrRes?.asOfDate) {
-          setAsOfDate(wrRes.asOfDate);
+        if (cmpSettled.status === "fulfilled") {
+          setCompare(cmpSettled.value);
+        } else {
+          nextSectionErrors.push("Couldn't load deadline comparison.");
         }
+        if (chSettled.status === "fulfilled") {
+          setCeChapters(chSettled.value);
+        } else {
+          nextSectionErrors.push("Couldn't load CE revision proposals.");
+        }
+        if (wrSettled.status === "fulfilled" && wrSettled.value?.asOfDate) {
+          setAsOfDate(wrSettled.value.asOfDate);
+        } else if (wrSettled.status === "rejected") {
+          nextSectionErrors.push("Couldn't load weekly summary date.");
+        }
+        setSectionErrors(nextSectionErrors);
         setError(null);
       } catch (err) {
         if (isStale()) return;
@@ -198,8 +220,9 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
               <button
                 type="button"
                 onClick={() => {
-                  setWeekStart(asOfDate);
-                  setSelectedDay(asOfDate);
+                  const today = getTodayKolkataIso();
+                  setWeekStart(getMondayOfWeekIso(today));
+                  setSelectedDay(today);
                 }}
                 className="px-2.5 py-1 rounded bg-surface-container text-[12px] font-medium text-on-surface"
               >
@@ -322,10 +345,21 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
             Retry
           </button>
         </div>
-      ) : !calendar || calendar.days.length === 0 ? (
+      ) : !calendar || !calendar.planVersionId ? (
         <div className="rounded border border-outline-variant bg-surface-container/30 p-6 flex flex-col gap-2">
           <h2 className="font-display text-[24px] text-on-surface">
-            No capacity horizon defined
+            No base plan yet
+          </h2>
+          <p className="text-[13px] text-on-surface-variant">
+            No base plan exists for {formatIsoDate(weekStart)} –{" "}
+            {formatIsoDate(weekEnd)}. Create a base plan before scheduling
+            changes.
+          </p>
+        </div>
+      ) : calendar.days.length === 0 ? (
+        <div className="rounded border border-outline-variant bg-surface-container/30 p-6 flex flex-col gap-2">
+          <h2 className="font-display text-[24px] text-on-surface">
+            Nothing scheduled
           </h2>
           <p className="text-[13px] text-on-surface-variant">
             No study capacity or milestones are scheduled for{" "}
@@ -334,6 +368,23 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
         </div>
       ) : (
         <>
+          {sectionErrors.length > 0 && (
+            <div
+              role="alert"
+              className="rounded border border-outline-variant bg-surface-container p-3.5 flex flex-wrap items-center justify-between gap-2 text-[13px]"
+            >
+              <span className="text-on-surface">{sectionErrors.join(" ")}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  void loadCalendar({ silent: false, privacyFlag: privacy })
+                }
+                className="px-3 py-1 rounded border border-outline-variant bg-surface text-[12px] font-medium text-on-surface"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {/* Pending Revision Proposals Banner (not yet occupying approved schedule) */}
           {pendingRevisionChapters.length > 0 && (
             <div className="rounded border border-dashed border-primary bg-surface-container/40 p-3.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">

@@ -17,7 +17,12 @@ import {
   type CeChapterSummary,
   type CeReadinessLevel,
 } from "@/lib/api";
-import { addDaysIso, formatConfidence, formatIsoDate } from "@/lib/format";
+import {
+  addDaysIso,
+  formatConfidence,
+  formatIsoDate,
+  getTodayKolkataIso,
+} from "@/lib/format";
 import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
@@ -27,9 +32,10 @@ export function CeOverviewView() {
   const [chapters, setChapters] = useState<CeChapterSummary[]>([]);
   const [levels, setLevels] = useState<CeReadinessLevel[]>([]);
   const [calendar, setCalendar] = useState<CalendarResponse | null>(null);
-  const [asOfDate, setAsOfDate] = useState("2026-12-07");
+  const [asOfDate, setAsOfDate] = useState(() => getTodayKolkataIso());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sectionError, setSectionError] = useState<string | null>(null);
 
   const loadOverview = useCallback(
     async (silent = false) => {
@@ -38,20 +44,37 @@ export function CeOverviewView() {
         setError(null);
       }
       try {
-        const [chRes, readRes, wrRes] = await Promise.all([
+        const [chRes, readRes] = await Promise.all([
           getCeChapters(),
           getCeReadiness(),
-          getWeeklyReview(false).catch(() => null),
         ]);
-        const today = wrRes?.asOfDate || "2026-12-07";
+        const wrSettled = await getWeeklyReview(false).then(
+          (v) => ({ ok: true as const, value: v }),
+          () => ({ ok: false as const }),
+        );
+        const today =
+          wrSettled.ok && wrSettled.value?.asOfDate
+            ? wrSettled.value.asOfDate
+            : getTodayKolkataIso();
         setAsOfDate(today);
         setChapters(chRes);
         setLevels(readRes.levels);
 
-        const calRes = await getCalendar(today, addDaysIso(today, 21), {
+        const calSettled = await getCalendar(today, addDaysIso(today, 21), {
           workspace: "ce",
-        }).catch(() => null);
-        setCalendar(calRes);
+        }).then(
+          (v) => ({ ok: true as const, value: v }),
+          () => ({ ok: false as const }),
+        );
+        if (calSettled.ok) {
+          setCalendar(calSettled.value);
+          setSectionError(
+            wrSettled.ok ? null : "Couldn't load weekly summary date.",
+          );
+        } else {
+          setCalendar(null);
+          setSectionError("Couldn't load upcoming CE calendar.");
+        }
         setError(null);
       } catch (err) {
         if (err instanceof ApiError && err.code === "unauthorized") {
@@ -132,6 +155,21 @@ export function CeOverviewView() {
         </div>
       ) : (
         <>
+          {sectionError && (
+            <div
+              role="alert"
+              className="rounded border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3 text-[13px]"
+            >
+              <span>{sectionError}</span>
+              <button
+                type="button"
+                onClick={() => void loadOverview(false)}
+                className="px-3 py-1 rounded border border-outline-variant bg-surface text-[12px] font-medium"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {/* 5 Readiness Levels */}
           <section
             aria-labelledby="ce-readiness-heading"

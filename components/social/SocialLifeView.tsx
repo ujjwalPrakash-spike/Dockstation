@@ -35,7 +35,12 @@ import {
   type SocialPersonRecord,
   type SocialPlanKind,
 } from "@/lib/api";
-import { addDaysIso, formatIsoDate } from "@/lib/format";
+import {
+  addDaysIso,
+  formatIsoDate,
+  getMondayOfWeekIso,
+  getTodayKolkataIso,
+} from "@/lib/format";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
 function kindBadgeLabel(kind: SocialPlanKind): string {
@@ -51,8 +56,10 @@ export function SocialLifeView() {
   const { signOut, markExpired } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [privacy, setPrivacy] = useState(false);
-  const [weekStart, setWeekStart] = useState("2026-12-07");
-  const [asOfDate, setAsOfDate] = useState("2026-12-07");
+  const [weekStart, setWeekStart] = useState(() =>
+    getMondayOfWeekIso(getTodayKolkataIso()),
+  );
+  const [asOfDate, setAsOfDate] = useState(() => getTodayKolkataIso());
 
   const [people, setPeople] = useState<SocialPersonRecord[]>([]);
   const [board, setBoard] = useState<SocialPeopleByWeekResponse | null>(null);
@@ -63,6 +70,10 @@ export function SocialLifeView() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sectionError, setSectionError] = useState<string | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailRefreshTick, setDetailRefreshTick] = useState(0);
   const [actionsOnly, setActionsOnly] = useState(false);
 
   const [addPersonOpen, setAddPersonOpen] = useState(false);
@@ -74,7 +85,7 @@ export function SocialLifeView() {
 
   // Phone navigation state (Week vs People + selected day + journal view)
   const [mobileTab, setMobileTab] = useState<"week" | "people">("week");
-  const [mobileDay, setMobileDay] = useState("2026-12-07");
+  const [mobileDay, setMobileDay] = useState(() => getTodayKolkataIso());
   const [mobileJournalOpen, setMobileJournalOpen] = useState(false);
   const [peopleSearch, setPeopleSearch] = useState("");
   const [savedScrollY, setSavedScrollY] = useState(0);
@@ -112,39 +123,49 @@ export function SocialLifeView() {
       }
 
       try {
-        const [wrRes, peopleRes, boardRes, calRes] = await Promise.all([
-          getWeeklyReview(priv).catch(() => null),
+        const [peopleRes, boardRes] = await Promise.all([
           getSocialPeople(false),
           getSocialPeopleByWeek(from, to, priv),
-          getCalendar(from, to, { privacy: priv }).catch(() => null),
         ]);
         if (isStale()) return;
 
-        if (wrRes?.asOfDate) {
-          setAsOfDate(wrRes.asOfDate);
+        const [wrSettled, calSettled] = await Promise.allSettled([
+          getWeeklyReview(priv),
+          getCalendar(from, to, { privacy: priv }),
+        ]);
+        if (isStale()) return;
+
+        const nextSectionErrors: string[] = [];
+        if (wrSettled.status === "fulfilled" && wrSettled.value?.asOfDate) {
+          setAsOfDate(wrSettled.value.asOfDate);
+        } else if (wrSettled.status === "rejected") {
+          nextSectionErrors.push("Couldn't load weekly summary date.");
         }
+        if (calSettled.status === "fulfilled") {
+          setCalendar(calSettled.value);
+        } else {
+          nextSectionErrors.push("Couldn't load calendar readback.");
+        }
+        setSectionError(
+          nextSectionErrors.length > 0 ? nextSectionErrors.join(" ") : null,
+        );
         setPeople(peopleRes);
         setBoard(boardRes);
-        setCalendar(calRes);
 
         const nextPersonId =
           options?.targetPersonId !== undefined
             ? options.targetPersonId
-            : (selectedPersonId ??
-              peopleRes.find((p) => p.pinnedToHome)?.id ??
+            : (peopleRes.find((p) => p.pinnedToHome)?.id ??
               peopleRes[0]?.id ??
               null);
 
         if (nextPersonId) {
           setSelectedPersonId(nextPersonId);
-          const detailRes = await getSocialPersonDetail(nextPersonId).catch(
-            () => null,
-          );
-          if (!isStale() && detailRes) {
-            setSelectedDetail(detailRes);
-          }
+          setDetailRefreshTick((t) => t + 1);
         } else {
+          setSelectedPersonId(null);
           setSelectedDetail(null);
+          setDetailError(null);
         }
         setError(null);
       } catch (err) {
@@ -162,7 +183,7 @@ export function SocialLifeView() {
         }
       }
     },
-    [markExpired, privacy, selectedPersonId, weekStart],
+    [markExpired, privacy, weekStart],
   );
 
   useEffect(() => {
@@ -176,20 +197,43 @@ export function SocialLifeView() {
     void loadSocial({ silent: true, privacyFlag: privacy });
   }, true);
 
-  async function selectPerson(personId: string, openMobileJournal = false) {
+  useEffect(() => {
+    if (!selectedPersonId) return;
+    let cancelled = false;
+    const personId = selectedPersonId;
+    getSocialPersonDetail(personId)
+      .then((detailRes) => {
+        if (cancelled) return;
+        setSelectedDetail(detailRes);
+        setDetailError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.code === "unauthorized") {
+          markExpired();
+          return;
+        }
+        setDetailError(
+          err instanceof Error ? err.message : "Couldn't load person journal.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPersonId, detailRefreshTick, markExpired]);
+
+  function selectPerson(personId: string, openMobileJournal = false) {
     if (openMobileJournal) {
       setSavedScrollY(window.scrollY);
       setMobileJournalOpen(true);
     }
+    setDetailLoading(true);
+    setDetailError(null);
+    setSelectedDetail(null);
     setSelectedPersonId(personId);
-    try {
-      const detailRes = await getSocialPersonDetail(personId);
-      setSelectedDetail(detailRes);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        markExpired();
-      }
-    }
   }
 
   function closeMobileJournal() {
@@ -297,8 +341,9 @@ export function SocialLifeView() {
                 <button
                   type="button"
                   onClick={() => {
-                    setWeekStart("2026-12-07");
-                    setMobileDay("2026-12-07");
+                    const today = getTodayKolkataIso();
+                    setWeekStart(getMondayOfWeekIso(today));
+                    setMobileDay(today);
                   }}
                   className="px-2.5 py-1 rounded bg-surface-container text-[12px] font-medium text-on-surface"
                 >
@@ -547,7 +592,9 @@ export function SocialLifeView() {
 
           {/* PHONE: WEEK / PEOPLE NAVIGATION */}
           <section className="lg:hidden flex flex-col gap-4">
-            {mobileJournalOpen && selectedDetail ? (
+            {mobileJournalOpen &&
+            selectedDetail &&
+            selectedDetail.person.id === selectedPersonId ? (
               <div className="flex flex-col gap-3">
                 <button
                   type="button"
@@ -557,6 +604,7 @@ export function SocialLifeView() {
                   ← Back to Social Life
                 </button>
                 <SocialPersonJournal
+                  key={selectedDetail.person.id}
                   detail={selectedDetail}
                   privacy={privacy}
                   onUpdated={() =>
@@ -694,9 +742,49 @@ export function SocialLifeView() {
           </section>
 
           {/* DESKTOP PERSON JOURNAL */}
-          {selectedDetail && (
+          {detailLoading && (
+            <p className="hidden lg:block text-[13px] text-on-surface-variant">
+              Loading journal...
+            </p>
+          )}
+          {detailError && (
+            <div
+              role="alert"
+              className="hidden lg:flex rounded border border-outline-variant bg-surface-container p-4 items-center justify-between gap-3 text-[13px]"
+            >
+              <span>{detailError}</span>
+              {selectedPersonId && (
+                <button
+                  type="button"
+                  onClick={() => void selectPerson(selectedPersonId)}
+                  className="px-3 py-1 rounded border border-outline-variant bg-surface text-[12px] font-medium"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+          {sectionError && (
+            <div
+              role="alert"
+              className="rounded border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3 text-[13px]"
+            >
+              <span>{sectionError}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  void loadSocial({ silent: false, privacyFlag: privacy })
+                }
+                className="px-3 py-1 rounded border border-outline-variant bg-surface text-[12px] font-medium"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {selectedDetail && selectedDetail.person.id === selectedPersonId && (
             <div className="hidden lg:block">
               <SocialPersonJournal
+                key={selectedDetail.person.id}
                 detail={selectedDetail}
                 privacy={privacy}
                 onUpdated={() =>

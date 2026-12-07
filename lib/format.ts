@@ -39,19 +39,39 @@ export function addDaysIso(isoDate: string, deltaDays: number): string {
   return utc.toISOString().slice(0, 10);
 }
 
+export function getTodayKolkataIso(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+export function getMondayOfWeekIso(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const utc = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  const dow = utc.getUTCDay(); // 0=Sun..6=Sat
+  const offset = dow === 0 ? -6 : 1 - dow;
+  return addDaysIso(isoDate, offset);
+}
+
 export function formatConfidence(value: number | null | undefined): string {
   if (value == null) return "Unrated";
   switch (value) {
     case 1:
-      return "Very shaky (1/5)";
+      return "1/5 (Very shaky)";
     case 2:
-      return "Shaky (2/5)";
+      return "2/5 (Shaky)";
     case 3:
-      return "Developing (3/5)";
+      return "3/5 (Developing)";
     case 4:
-      return "Steady (4/5)";
+      return "4/5 (Steady)";
     case 5:
-      return "Exam-ready (5/5)";
+      return "5/5 (High)";
     default:
       return `${value}/5`;
   }

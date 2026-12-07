@@ -12,6 +12,7 @@ import {
   type SocialPlanRecord,
 } from "@/lib/api";
 import { MOTION_TRANSITIONS } from "@/lib/motion";
+import { getTodayKolkataIso } from "@/lib/format";
 
 interface SocialInteractionPanelProps {
   open: boolean;
@@ -74,7 +75,9 @@ function SocialInteractionForm({
 
   const [addPlan, setAddPlan] = useState(false);
   const [newPlanKind, setNewPlanKind] = useState<SocialPlanKind>("confirmed");
-  const [newPlanDate, setNewPlanDate] = useState("2026-12-13");
+  const [newPlanDate, setNewPlanDate] = useState(
+    () => defaultDate || getTodayKolkataIso(),
+  );
   const [newPlanDescription, setNewPlanDescription] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
