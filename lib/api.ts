@@ -44,7 +44,10 @@ export interface CeHomeResponse {
     code: string;
     title: string;
     subject: string;
+    approvedStartDate?: string | null;
     approvedDeadline: string | null;
+    isUpNext?: boolean;
+    hasStarted?: boolean;
     nextAction: string;
     manualConfidence: number | null;
   } | null;
@@ -62,10 +65,12 @@ export interface CeChapterSummary {
   sourceReference: string;
   isVerifiedCurriculum: boolean;
   milestoneId: string | null;
+  approvedStartDate?: string | null;
   approvedDeadline: string | null;
   currentPass: number;
   firstPassCompletedOn: string | null;
   manualConfidence: number | null;
+  hasStarted?: boolean;
   nextAction: string;
   pendingRevisionCount: number;
 }

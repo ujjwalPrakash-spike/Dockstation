@@ -349,10 +349,11 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
               id="assignments-heading"
               className="font-display text-[24px] leading-[1.15] text-on-surface"
             >
-              Assignments &amp; Bookmarks
+              Chapter resources
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {chapter.assignments.map((a) => {
+                const isWholeSet = a.targetCount <= 1;
                 const pct =
                   a.targetCount > 0
                     ? Math.round((a.completedCount / a.targetCount) * 100)
@@ -366,8 +367,12 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
                       <span className="text-[15px] font-medium text-on-surface">
                         {a.resourceName}
                       </span>
-                      <span className="text-[14px] font-medium text-on-surface">
-                        {a.completedCount}/{a.targetCount}
+                      <span className="text-[14px] font-medium text-on-surface shrink-0">
+                        {isWholeSet
+                          ? a.completedCount > 0
+                            ? "Completed"
+                            : "Not started"
+                          : `${a.completedCount}/${a.targetCount}`}
                       </span>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
@@ -378,12 +383,14 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant">
                       <span>
-                        Bookmark: {a.bookmark ?? "—"}
-                        {a.nextSequentialItem
+                        {a.bookmark
+                          ? `Bookmark: ${a.bookmark}`
+                          : "No bookmark saved"}
+                        {!isWholeSet && a.nextSequentialItem
                           ? ` · Next ${a.nextSequentialItem}`
                           : ""}
                       </span>
-                      {a.itemRange && <span>Range {a.itemRange}</span>}
+                      {a.itemRange && !isWholeSet && <span>Range {a.itemRange}</span>}
                     </div>
                     {a.flaggedItems.length > 0 && (
                       <div className="text-[12px] text-on-surface-variant">

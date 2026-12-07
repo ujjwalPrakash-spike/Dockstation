@@ -273,7 +273,11 @@ export function CeOverviewView() {
                       href={`/ce/chapters/${currentChapter.id}`}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-primary text-on-primary text-[13px] font-medium shrink-0"
                     >
-                      <span>Log progress</span>
+                      <span>
+                        {currentChapter.hasStarted
+                          ? "Log progress"
+                          : "Start chapter"}
+                      </span>
                       <ArrowRight className="size-4" aria-hidden="true" />
                     </Link>
                   </section>

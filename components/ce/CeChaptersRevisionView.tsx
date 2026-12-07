@@ -279,14 +279,20 @@ export function CeChaptersRevisionView() {
                           {a.resourceName}
                         </div>
                         <div className="text-[12px] text-on-surface-variant">
-                          Bookmark: {a.bookmark ?? "—"}
-                          {a.nextSequentialItem
+                          {a.bookmark
+                            ? `Bookmark: ${a.bookmark}`
+                            : "Chapter resource"}
+                          {a.targetCount > 1 && a.nextSequentialItem
                             ? ` · Next ${a.nextSequentialItem}`
                             : ""}
                         </div>
                       </div>
-                      <span className="font-medium text-on-surface">
-                        {a.completedCount}/{a.targetCount}
+                      <span className="font-medium text-on-surface shrink-0">
+                        {a.targetCount <= 1
+                          ? a.completedCount > 0
+                            ? "Completed"
+                            : "Not started"
+                          : `${a.completedCount}/${a.targetCount}`}
                       </span>
                     </div>
                   ))}

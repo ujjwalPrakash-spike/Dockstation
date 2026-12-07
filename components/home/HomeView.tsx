@@ -334,6 +334,11 @@ export function HomeView() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <div className="lg:col-span-7 flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
+                  {currentChapter.isUpNext && currentChapter.approvedStartDate && (
+                    <span className="w-fit px-2 py-0.5 rounded bg-surface-container text-[11px] font-medium text-on-surface tabular-nums">
+                      Up next · Starts {formatIsoDate(currentChapter.approvedStartDate)}
+                    </span>
+                  )}
                   <h1
                     id="ce-chapter-heading"
                     className="font-display text-[38px] leading-[1.08] lg:text-[48px] lg:leading-[1.05] text-on-surface tracking-[-0.02em]"
@@ -349,33 +354,49 @@ export function HomeView() {
                 </div>
 
                 {/* Primary Truthful Action */}
-                <div className="flex flex-wrap items-center gap-3">
-                  {resourceUrl ? (
-                    <a
-                      href={resourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded bg-primary text-on-primary text-[14px] font-medium hover:opacity-95 transition-opacity"
-                    >
-                      <span>Continue · {currentChapter.nextAction}</span>
-                      <ExternalLink className="size-4" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <Link
-                      href={`/ce/chapters/${currentChapter.id}#assignments`}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded bg-primary text-on-primary text-[14px] font-medium hover:opacity-95 transition-opacity"
-                    >
-                      <span>Continue · {currentChapter.nextAction}</span>
-                      <ArrowRight className="size-4" aria-hidden="true" />
-                    </Link>
-                  )}
-                  <Link
-                    href={`/ce/chapters/${currentChapter.id}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium text-on-surface underline decoration-outline-variant underline-offset-4 hover:decoration-primary"
-                  >
-                    <span>Open chapter &amp; log progress</span>
-                  </Link>
-                </div>
+                {(() => {
+                  const hasStarted =
+                    Boolean(currentChapter.hasStarted) ||
+                    (chapterDetail?.sessions?.length ?? 0) > 0 ||
+                    (lectureAssignment?.completedCount ?? 0) > 0 ||
+                    (workbookAssignment?.completedCount ?? 0) > 0 ||
+                    currentChapter.manualConfidence != null;
+                  const primaryLabel = hasStarted
+                    ? `Log progress · ${currentChapter.nextAction}`
+                    : "Start chapter";
+
+                  return (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {hasStarted && resourceUrl ? (
+                        <a
+                          href={resourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded bg-primary text-on-primary text-[14px] font-medium hover:opacity-95 transition-opacity"
+                        >
+                          <span>{primaryLabel}</span>
+                          <ExternalLink className="size-4" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <Link
+                          href={`/ce/chapters/${currentChapter.id}`}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded bg-primary text-on-primary text-[14px] font-medium hover:opacity-95 transition-opacity"
+                        >
+                          <span>{primaryLabel}</span>
+                          <ArrowRight className="size-4" aria-hidden="true" />
+                        </Link>
+                      )}
+                      {hasStarted && (
+                        <Link
+                          href={`/ce/chapters/${currentChapter.id}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium text-on-surface underline decoration-outline-variant underline-offset-4 hover:decoration-primary"
+                        >
+                          <span>Chapter resources &amp; logs</span>
+                        </Link>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Overall Level Progress (distinct from chapter counts) */}
                 <div className="flex flex-col gap-1.5 pt-1">
@@ -408,27 +429,41 @@ export function HomeView() {
                 <div className="hidden md:grid grid-cols-3 gap-4 pt-2 border-t border-outline-variant/60 text-[13px] tabular-nums">
                   <div>
                     <div className="text-on-surface-variant text-[12px]">
-                      Chapter lectures
+                      Lectures
                     </div>
                     <div className="font-medium text-on-surface mt-0.5">
-                      {lectureAssignment
-                        ? `${lectureAssignment.completedCount}/${lectureAssignment.targetCount} complete`
-                        : "—"}
+                      {!lectureAssignment
+                        ? "—"
+                        : lectureAssignment.completedCount === 0
+                          ? "Not started"
+                          : lectureAssignment.targetCount <= 1
+                            ? lectureAssignment.completedCount >= lectureAssignment.targetCount
+                              ? "Completed"
+                              : "In progress"
+                            : `${lectureAssignment.completedCount}/${lectureAssignment.targetCount} complete`}
                     </div>
                   </div>
                   <div>
                     <div className="text-on-surface-variant text-[12px]">
-                      Chapter practice
+                      Practice
                     </div>
                     <div className="font-medium text-on-surface mt-0.5">
-                      {workbookAssignment
-                        ? `${workbookAssignment.completedCount}/${workbookAssignment.targetCount} (${workbookAssignment.nextSequentialItem ?? "Done"})`
-                        : "—"}
+                      {!workbookAssignment
+                        ? "—"
+                        : workbookAssignment.completedCount === 0
+                          ? workbookAssignment.bookmark
+                            ? `Bookmark: ${workbookAssignment.bookmark}`
+                            : "Not started"
+                          : workbookAssignment.targetCount <= 1
+                            ? workbookAssignment.bookmark
+                              ? `Completed · ${workbookAssignment.bookmark}`
+                              : "Completed"
+                            : `${workbookAssignment.completedCount}/${workbookAssignment.targetCount}${workbookAssignment.nextSequentialItem ? ` (${workbookAssignment.nextSequentialItem})` : ""}`}
                     </div>
                   </div>
                   <div>
                     <div className="text-on-surface-variant text-[12px]">
-                      My confidence (self-rating)
+                      Confidence
                     </div>
                     <div className="font-medium text-on-surface mt-0.5">
                       {currentChapter.manualConfidence != null
@@ -465,19 +500,27 @@ export function HomeView() {
                       <div className="flex items-center justify-between">
                         <span className="text-on-surface-variant">Lectures</span>
                         <span className="font-medium text-on-surface">
-                          {lectureAssignment
-                            ? `${lectureAssignment.completedCount}/${lectureAssignment.targetCount} complete`
-                            : "—"}
+                          {!lectureAssignment
+                            ? "—"
+                            : lectureAssignment.completedCount === 0
+                              ? "Not started"
+                              : lectureAssignment.targetCount <= 1
+                                ? "Completed"
+                                : `${lectureAssignment.completedCount}/${lectureAssignment.targetCount} complete`}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-on-surface-variant">
-                          {workbookAssignment?.resourceName ?? "Workbook"}
-                        </span>
+                        <span className="text-on-surface-variant">Practice</span>
                         <span className="font-medium text-on-surface">
-                          {workbookAssignment
-                            ? `${workbookAssignment.completedCount}/${workbookAssignment.targetCount} · Next ${workbookAssignment.nextSequentialItem ?? "Done"}`
-                            : "—"}
+                          {!workbookAssignment
+                            ? "—"
+                            : workbookAssignment.completedCount === 0
+                              ? workbookAssignment.bookmark
+                                ? `Bookmark: ${workbookAssignment.bookmark}`
+                                : "Not started"
+                              : workbookAssignment.targetCount <= 1
+                                ? "Completed"
+                                : `${workbookAssignment.completedCount}/${workbookAssignment.targetCount}${workbookAssignment.nextSequentialItem ? ` · Next ${workbookAssignment.nextSequentialItem}` : ""}`}
                         </span>
                       </div>
                       {flaggedItems.length > 0 && (
