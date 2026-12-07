@@ -558,6 +558,24 @@ export function HagenBriefingView() {
         </section>
       ) : null}
 
+      {/* PLAN REVIEW / RECOMMENDATION PRIORITY SECTION */}
+      {proposal && (
+        <HagenPlanReview
+          proposal={proposal}
+          onApproved={async () => {
+            await loadWeeklyReview({ silent: true, privacyFlag: privacy });
+            if (activeRunId) await fetchRunById(activeRunId);
+          }}
+          onRequestFreshPreview={() => {
+            if (run?.originalRequest) {
+              clientRequestIdRef.current = crypto.randomUUID();
+              void submitRunRequest(run.originalRequest);
+            }
+          }}
+          onUnauthorized={markExpired}
+        />
+      )}
+
       {/* ASK HAGEN INPUT */}
       <section
         aria-labelledby="ask-hagen-heading"
@@ -834,23 +852,6 @@ export function HagenBriefingView() {
           </div>
         )}
 
-        {/* PLAN REVIEW OPTIONS */}
-        {proposal && (
-          <HagenPlanReview
-            proposal={proposal}
-            onApproved={async () => {
-              await loadWeeklyReview({ silent: true, privacyFlag: privacy });
-              if (activeRunId) await fetchRunById(activeRunId);
-            }}
-            onRequestFreshPreview={() => {
-              if (run?.originalRequest) {
-                clientRequestIdRef.current = crypto.randomUUID();
-                void submitRunRequest(run.originalRequest);
-              }
-            }}
-            onUnauthorized={markExpired}
-          />
-        )}
       </section>
     </AppShell>
   );

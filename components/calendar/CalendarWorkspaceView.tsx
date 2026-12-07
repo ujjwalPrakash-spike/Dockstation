@@ -441,11 +441,29 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                   {day.items.map((item) => {
                     const ch = chapterByMilestoneId.get(item.milestoneId);
                     const cmp = compareByMilestoneId.get(item.milestoneId);
+                    const dueOnDay =
+                      (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
+                      day.date;
                     return (
                       <div
                         key={`${day.date}-${item.milestoneId}`}
-                        className="rounded border border-outline-variant/70 bg-surface-container/40 p-2 text-[12px] flex flex-col gap-0.5"
+                        className={`rounded border p-2 text-[12px] flex flex-col gap-0.5 ${
+                          dueOnDay
+                            ? "border-primary bg-surface-container/70"
+                            : "border-outline-variant/70 bg-surface-container/30"
+                        }`}
                       >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[10px] font-medium uppercase ${
+                              dueOnDay
+                                ? "text-primary"
+                                : "text-on-surface-variant"
+                            }`}
+                          >
+                            {dueOnDay ? "Due deadline" : "Scheduled (movable)"}
+                          </span>
+                        </div>
                         {ch ? (
                           <Link
                             href={`/ce/chapters/${ch.id}`}
@@ -537,11 +555,28 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                   <div className="flex flex-col gap-2">
                     {activeMobileDay.items.map((item) => {
                       const ch = chapterByMilestoneId.get(item.milestoneId);
+                      const cmp = compareByMilestoneId.get(item.milestoneId);
+                      const dueOnDay =
+                        (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
+                        activeMobileDay.date;
                       return (
                         <div
                           key={`${activeMobileDay.date}-${item.milestoneId}`}
-                          className="rounded border border-outline-variant bg-surface-container/40 p-3 text-[13px]"
+                          className={`rounded border p-3 text-[13px] ${
+                            dueOnDay
+                              ? "border-primary bg-surface-container/70"
+                              : "border-outline-variant bg-surface-container/30"
+                          }`}
                         >
+                          <div
+                            className={`text-[10px] font-medium uppercase mb-0.5 ${
+                              dueOnDay
+                                ? "text-primary"
+                                : "text-on-surface-variant"
+                            }`}
+                          >
+                            {dueOnDay ? "Due deadline" : "Scheduled (movable)"}
+                          </div>
                           {ch ? (
                             <Link
                               href={`/ce/chapters/${ch.id}`}
