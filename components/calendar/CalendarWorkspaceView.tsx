@@ -66,6 +66,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sectionErrors, setSectionErrors] = useState<string[]>([]);
+  const [showCompareTable, setShowCompareTable] = useState(false);
 
   const requestSeqRef = useRef(0);
   const privacyRef = useRef(privacy);
@@ -438,55 +439,100 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  {day.items.map((item) => {
-                    const ch = chapterByMilestoneId.get(item.milestoneId);
-                    const cmp = compareByMilestoneId.get(item.milestoneId);
-                    const dueOnDay =
-                      (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
-                      day.date;
-                    return (
-                      <div
-                        key={`${day.date}-${item.milestoneId}`}
-                        className={`rounded border p-2 text-[12px] flex flex-col gap-0.5 ${
-                          dueOnDay
-                            ? "border-primary bg-surface-container/70"
-                            : "border-outline-variant/70 bg-surface-container/30"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`text-[10px] font-medium uppercase ${
-                              dueOnDay
-                                ? "text-primary"
-                                : "text-on-surface-variant"
-                            }`}
-                          >
-                            {dueOnDay ? "Due deadline" : "Scheduled (movable)"}
+                  {(() => {
+                    // Group same-day split milestones (e.g., -L-part1 and -L) by display title
+                    const grouped = new Map<
+                      string,
+                      {
+                        key: string;
+                        milestoneId: string;
+                        code: string;
+                        title: string;
+                        status: string;
+                        allocatedUnits: number;
+                        dueOnDay: boolean;
+                        agreedDeadline?: string | null;
+                        currentDueDate?: string | null;
+                      }
+                    >();
+                    for (const item of day.items) {
+                      const cmp = compareByMilestoneId.get(item.milestoneId);
+                      const dueOnDay =
+                        (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
+                        day.date;
+                      const groupKey = `${item.title}::${item.code.startsWith("NC-") ? item.code : "ce"}`;
+                      const existing = grouped.get(groupKey);
+                      if (existing) {
+                        existing.allocatedUnits = Number(
+                          (existing.allocatedUnits + item.allocatedUnits).toFixed(2),
+                        );
+                        existing.dueOnDay = existing.dueOnDay || dueOnDay;
+                      } else {
+                        grouped.set(groupKey, {
+                          key: `${day.date}-${item.milestoneId}`,
+                          milestoneId: item.milestoneId,
+                          code: item.code,
+                          title: item.title,
+                          status: item.status,
+                          allocatedUnits: item.allocatedUnits,
+                          dueOnDay,
+                          agreedDeadline: cmp?.agreedDeadline,
+                          currentDueDate: cmp?.current?.dueDate,
+                        });
+                      }
+                    }
+
+                    return Array.from(grouped.values()).map((item) => {
+                      const ch = chapterByMilestoneId.get(item.milestoneId);
+                      const isNeetCode = item.code.startsWith("NC-");
+                      return (
+                        <div
+                          key={item.key}
+                          className={`rounded border p-2 text-[12px] flex flex-col gap-0.5 ${
+                            item.dueOnDay
+                              ? "border-primary bg-surface-container/70"
+                              : "border-outline-variant/70 bg-surface-container/30"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`text-[10px] font-medium uppercase ${
+                                item.dueOnDay
+                                  ? "text-primary"
+                                  : "text-on-surface-variant"
+                              }`}
+                            >
+                              {item.dueOnDay
+                                ? "Due deadline"
+                                : isNeetCode
+                                  ? "NeetCode · 2 problems"
+                                  : "Scheduled"}
+                            </span>
+                          </div>
+                          {ch ? (
+                            <Link
+                              href={`/ce/chapters/${ch.id}`}
+                              className="font-medium text-on-surface hover:underline"
+                            >
+                              {item.title}
+                            </Link>
+                          ) : (
+                            <span className="font-medium text-on-surface">
+                              {item.title}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-on-surface-variant tabular-nums">
+                            {item.status} · {item.allocatedUnits}u
+                            {item.agreedDeadline &&
+                            item.currentDueDate &&
+                            item.agreedDeadline !== item.currentDueDate
+                              ? ` (orig ${formatIsoDate(item.agreedDeadline)})`
+                              : ""}
                           </span>
                         </div>
-                        {ch ? (
-                          <Link
-                            href={`/ce/chapters/${ch.id}`}
-                            className="font-medium text-on-surface hover:underline"
-                          >
-                            {item.code}: {item.title}
-                          </Link>
-                        ) : (
-                          <span className="font-medium text-on-surface">
-                            {item.code}: {item.title}
-                          </span>
-                        )}
-                        <span className="text-[11px] text-on-surface-variant tabular-nums">
-                          {item.status} · {item.allocatedUnits}u
-                          {cmp?.agreedDeadline &&
-                          cmp.current?.dueDate &&
-                          cmp.agreedDeadline !== cmp.current.dueDate
-                            ? ` (orig ${formatIsoDate(cmp.agreedDeadline)})`
-                            : ""}
-                        </span>
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
 
                   {mode === "overall" &&
                     day.socialItems.map((soc) => (
@@ -559,6 +605,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                       const dueOnDay =
                         (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
                         activeMobileDay.date;
+                      const isNeetCode = item.code.startsWith("NC-");
                       return (
                         <div
                           key={`${activeMobileDay.date}-${item.milestoneId}`}
@@ -575,18 +622,22 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                                 : "text-on-surface-variant"
                             }`}
                           >
-                            {dueOnDay ? "Due deadline" : "Scheduled (movable)"}
+                            {dueOnDay
+                              ? "Due deadline"
+                              : isNeetCode
+                                ? "NeetCode · 2 problems"
+                                : "Scheduled"}
                           </div>
                           {ch ? (
                             <Link
                               href={`/ce/chapters/${ch.id}`}
                               className="font-medium text-on-surface underline decoration-outline-variant"
                             >
-                              {item.code}: {item.title}
+                              {item.title}
                             </Link>
                           ) : (
                             <span className="font-medium text-on-surface">
-                              {item.code}: {item.title}
+                              {item.title}
                             </span>
                           )}
                           <div className="text-[11px] text-on-surface-variant mt-0.5">
@@ -616,58 +667,72 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
             )}
           </section>
 
-          {/* BASE VS CURRENT DEADLINE COMPARISON */}
+          {/* BASE VS CURRENT DEADLINE COMPARISON (Collapsed by default for quiet UI) */}
           {compare?.milestones && compare.milestones.length > 0 && (
             <section
               aria-labelledby="cal-compare-heading"
               className="flex flex-col gap-3 pt-4 border-t border-outline-variant"
             >
-              <div className="flex items-baseline justify-between">
-                <h2
-                  id="cal-compare-heading"
-                  className="font-display text-[24px] text-on-surface"
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2
+                    id="cal-compare-heading"
+                    className="font-display text-[22px] text-on-surface"
+                  >
+                    Approved Deadline History
+                  </h2>
+                  <span className="text-[12px] text-on-surface-variant tabular-nums">
+                    Base v{compare.baseVersionNumber} → Current v
+                    {compare.currentVersionNumber}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-expanded={showCompareTable}
+                  onClick={() => setShowCompareTable((v) => !v)}
+                  className="px-3 py-1.5 rounded border border-outline-variant bg-surface text-[12px] font-medium text-on-surface hover:bg-surface-container/50"
                 >
-                  Original vs Current Approved Deadlines
-                </h2>
-                <span className="text-[12px] text-on-surface-variant tabular-nums">
-                  Base v{compare.baseVersionNumber} → Current v
-                  {compare.currentVersionNumber}
-                </span>
+                  {showCompareTable
+                    ? "Hide deadline details"
+                    : "Show deadline details"}
+                </button>
               </div>
 
-              <div className="flex flex-col divide-y divide-outline-variant border-t border-b border-outline-variant text-[13px] tabular-nums">
-                {compare.milestones
-                  .filter(
-                    (m) =>
-                      mode === "overall" ||
-                      m.code.startsWith("CE-") ||
-                      chapterByMilestoneId.has(m.milestoneId),
-                  )
-                  .map((m) => (
-                    <div
-                      key={m.milestoneId}
-                      className="py-2.5 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center"
-                    >
-                      <div className="font-medium text-on-surface">
-                        {m.code} · {m.title}
+              {showCompareTable && (
+                <div className="flex flex-col divide-y divide-outline-variant border-t border-b border-outline-variant text-[13px] tabular-nums">
+                  {compare.milestones
+                    .filter(
+                      (m) =>
+                        mode === "overall" ||
+                        m.code.startsWith("CE-") ||
+                        chapterByMilestoneId.has(m.milestoneId),
+                    )
+                    .map((m) => (
+                      <div
+                        key={m.milestoneId}
+                        className="py-2.5 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center"
+                      >
+                        <div className="font-medium text-on-surface">
+                          {m.title}
+                        </div>
+                        <div className="text-on-surface-variant">
+                          Original: {formatIsoDate(m.agreedDeadline)}
+                        </div>
+                        <div className="text-on-surface">
+                          Current: {formatIsoDate(m.current?.dueDate)}
+                          {m.moved ? " (moved)" : ""}
+                        </div>
+                        <div className="text-on-surface-variant">
+                          {m.completedOn
+                            ? `Finished ${formatIsoDate(m.completedOn)}${
+                                m.completedLate ? ` (${m.daysLate}d late)` : ""
+                              }`
+                            : m.status}
+                        </div>
                       </div>
-                      <div className="text-on-surface-variant">
-                        Original: {formatIsoDate(m.agreedDeadline)}
-                      </div>
-                      <div className="text-on-surface">
-                        Current: {formatIsoDate(m.current?.dueDate)}
-                        {m.moved ? " (moved)" : ""}
-                      </div>
-                      <div className="text-on-surface-variant">
-                        {m.completedOn
-                          ? `Finished ${formatIsoDate(m.completedOn)}${
-                              m.completedLate ? ` (${m.daysLate}d late)` : ""
-                            }`
-                          : m.status}
-                      </div>
-                    </div>
-                  ))}
-              </div>
+                    ))}
+                </div>
+              )}
             </section>
           )}
         </>

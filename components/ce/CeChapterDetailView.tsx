@@ -390,8 +390,12 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
                           ? ` · Next ${a.nextSequentialItem}`
                           : ""}
                       </span>
-                      {a.itemRange && !isWholeSet && <span>Range {a.itemRange}</span>}
                     </div>
+                    {a.itemRange && (
+                      <p className="text-[12px] text-on-surface-variant">
+                        {a.itemRange}
+                      </p>
+                    )}
                     {a.flaggedItems.length > 0 && (
                       <div className="text-[12px] text-on-surface-variant">
                         Retry flags: {a.flaggedItems.join(", ")}

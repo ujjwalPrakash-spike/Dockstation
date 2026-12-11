@@ -473,6 +473,28 @@ export function HomeView() {
                   </div>
                 </div>
 
+                {/* Collapsed Chapter Description & Sources (calm by default) */}
+                {chapterDetail?.syllabusScope && (
+                  <details className="pt-1 text-[13px] text-on-surface-variant">
+                    <summary className="cursor-pointer font-medium text-on-surface underline decoration-outline-variant underline-offset-4 w-fit">
+                      Chapter description &amp; sources
+                    </summary>
+                    <div className="mt-2 rounded border border-outline-variant/60 bg-surface-container/30 p-3 flex flex-col gap-1.5">
+                      <p className="text-on-surface">{chapterDetail.syllabusScope}</p>
+                      {chapterDetail.assignments
+                        .filter((a) => a.itemRange)
+                        .map((a) => (
+                          <p key={a.id} className="text-[12px] text-on-surface-variant">
+                            <span className="font-medium text-on-surface">
+                              {a.resourceName}:
+                            </span>{" "}
+                            {a.itemRange}
+                          </p>
+                        ))}
+                    </div>
+                  </details>
+                )}
+
                 {/* Phone disclosure for detailed chapter counts */}
                 <div className="md:hidden flex flex-col gap-2">
                   <button
