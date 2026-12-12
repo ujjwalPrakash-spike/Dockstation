@@ -360,6 +360,7 @@ export interface HagenRunRecord {
   validatedOutput: {
     summary?: string;
     recommendation?: string;
+    receipts?: Array<{ operation: string; validation: string; transaction: string; affectedRecords: unknown[] }>;
     alreadyFree?: boolean;
     needsClarification?: boolean;
     clarificationQuestion?: string;
@@ -554,8 +555,8 @@ export function createHagenRun(payload: {
   });
 }
 
-export function getHagenRun(runId: string): Promise<HagenRunStatusResponse> {
-  return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}`);
+export function getHagenRun(runId: string, signal?: AbortSignal): Promise<HagenRunStatusResponse> {
+  return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}`, { signal });
 }
 
 export function cancelHagenRun(runId: string): Promise<HagenRunStatusResponse> {

@@ -28,18 +28,15 @@ import {
   approveHagenProposal,
   cancelHagenRun,
   createHagenRun,
-  getHagenRun,
   getWeeklyReview,
   resumeHagenRun,
   undoHagenRun,
-  type HagenRunStatusResponse,
   type WeeklyReviewResponse,
 } from "@/lib/api";
 import { formatIsoDate } from "@/lib/format";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
-const STORAGE_RUN_KEY = "dockstation.activeHagenRunId";
-const TERMINAL_STATUSES = new Set(["completed", "cancelled", "failed"]);
+import { HAGEN_STORAGE_KEY, TERMINAL_STATUSES, useHagenRun } from "./useHagenRun";
 
 function verdictBadge(verdict: string): string {
   return verdict.replace(/_/g, " ");
@@ -64,16 +61,13 @@ export function HagenBriefingView() {
   const [approvingSelection, setApprovingSelection] = useState(false);
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
   const selectionKeyRef = useRef<string | null>(null);
-  const [runState, setRunState] = useState<HagenRunStatusResponse | null>(null);
-  const [activeRunId, setActiveRunId] = useState<string | null>(() => {
-    if (urlRunId) return urlRunId;
-    if (typeof window !== "undefined") {
-      return window.localStorage.getItem(STORAGE_RUN_KEY);
-    }
-    return null;
-  });
-
-  const clientRequestIdRef = useRef<string>(crypto.randomUUID());
+  const { activeRunId, runState, accept, refresh: fetchRunById, epoch, reset } = useHagenRun(
+    () => urlRunId ?? (typeof window === "undefined" ? null : window.localStorage.getItem(HAGEN_STORAGE_KEY)),
+    markExpired,
+    (message) => setSubmitError(message || null),
+  );
+  const clientRequestIdRef = useRef({ text: "", parent: undefined as string | undefined, key: crypto.randomUUID() });
+  const submittingRef = useRef(false);
   const requestSeqRef = useRef(0);
   const privacyRef = useRef(privacy);
   useEffect(() => {
@@ -128,72 +122,7 @@ export function HagenBriefingView() {
     void loadWeeklyReview({ silent: true, privacyFlag: privacy });
   }, true);
 
-  const fetchRunById = useCallback(
-    async (runId: string) => {
-      try {
-        const res = await getHagenRun(runId);
-        setRunState(res);
-        return res;
-      } catch (err) {
-        if (err instanceof ApiError && err.code === "unauthorized") {
-          markExpired();
-          return null;
-        }
-        if (err instanceof ApiError && err.status === 404) {
-          if (typeof window !== "undefined") {
-            window.localStorage.removeItem(STORAGE_RUN_KEY);
-          }
-          setActiveRunId(null);
-          setRunState(null);
-          return null;
-        }
-        setSubmitError(
-          err instanceof Error ? err.message : "Failed to fetch Hagen run.",
-        );
-        return null;
-      }
-    },
-    [markExpired],
-  );
-
-  // Smart polling respecting server-provided nextRetryAt
-  useEffect(() => {
-    if (!activeRunId) return;
-    let cancelled = false;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-
-    async function pollOnce() {
-      if (cancelled || !activeRunId) return;
-      const res = await fetchRunById(activeRunId);
-      if (cancelled || !res) return;
-
-      const status = res.run.status;
-      if (TERMINAL_STATUSES.has(status) || status === "paused_credential") {
-        return;
-      }
-
-      let delayMs = 1500;
-      if (status === "retry_wait" && res.run.nextRetryAt) {
-        const targetMs = new Date(res.run.nextRetryAt).getTime() - Date.now();
-        delayMs = Math.max(1200, Math.min(30000, targetMs + 250));
-      }
-      timerId = setTimeout(() => {
-        void pollOnce();
-      }, delayMs);
-    }
-
-    void pollOnce();
-    return () => {
-      cancelled = true;
-      if (timerId) clearTimeout(timerId);
-    };
-  }, [activeRunId, fetchRunById]);
-
-  function activateRun(runId: string) {
-    setActiveRunId(runId);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_RUN_KEY, runId);
-    }
+  function showRun(runId: string) {
     router.replace(`/hagen?runId=${encodeURIComponent(runId)}`, {
       scroll: false,
     });
@@ -201,7 +130,12 @@ export function HagenBriefingView() {
 
   async function submitRunRequest(text: string, parentRunId?: string) {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || submittingRef.current) return;
+    submittingRef.current = true;
+    const started = epoch();
+    if (clientRequestIdRef.current.text !== trimmed || clientRequestIdRef.current.parent !== parentRunId) {
+      clientRequestIdRef.current = { text: trimmed, parent: parentRunId, key: crypto.randomUUID() };
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -209,23 +143,23 @@ export function HagenBriefingView() {
         trigger: "free_text",
         originalRequest: trimmed,
         parentRunId,
-        clientRequestId: clientRequestIdRef.current,
+        clientRequestId: clientRequestIdRef.current.key,
       });
-      clientRequestIdRef.current = crypto.randomUUID();
-      setRunState(res);
-      activateRun(res.run.id);
+      clientRequestIdRef.current = { text: "", parent: undefined, key: crypto.randomUUID() };
+      if (accept(res, started)) showRun(res.run.id);
     } catch (err) {
       if (err instanceof ApiError && err.code === "unauthorized") {
         markExpired();
         return;
       }
-      // Keep clientRequestIdRef intact so retry reuses the same key
+      if (epoch() !== started) return;
       setSubmitError(
         err instanceof Error
           ? err.message
           : "Unable to submit request. Retry keeps your request safe.",
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -239,24 +173,21 @@ export function HagenBriefingView() {
   }
 
   function handleNewTopic() {
-    setActiveRunId(null);
-    setRunState(null);
+    reset();
     setSubmitError(null);
     setSelectionNotice(null);
     selectionKeyRef.current = null;
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(STORAGE_RUN_KEY);
-    }
     router.replace("/hagen", { scroll: false });
   }
 
   async function handleUndoCompletion() {
     if (!run?.id || undoing) return;
+    const started = epoch();
     setUndoing(true);
     setSubmitError(null);
     try {
       const res = await undoHagenRun(run.id);
-      setRunState(res);
+      if (!accept(res, started)) return;
       await loadWeeklyReview({ silent: true, privacyFlag: privacy });
     } catch (err) {
       if (err instanceof ApiError && err.code === "unauthorized") {
@@ -264,7 +195,7 @@ export function HagenBriefingView() {
         return;
       }
       setSubmitError(
-        err instanceof Error ? err.message : "Unable to undo completion.",
+        err instanceof Error ? err.message : "Unable to undo the study update.",
       );
     } finally {
       setUndoing(false);
@@ -274,6 +205,7 @@ export function HagenBriefingView() {
   async function handleApproveSelectedPreview() {
     const preview = validated?.selectedOptionPreview;
     if (!preview || approvingSelection) return;
+    const started = epoch();
     if (!selectionKeyRef.current) {
       selectionKeyRef.current = `${preview.proposalId}:${preview.optionId}:${crypto.randomUUID()}`;
     }
@@ -286,6 +218,7 @@ export function HagenBriefingView() {
         idempotencyKey: selectionKeyRef.current,
         approvalReason: preview.label,
       });
+      if (epoch() !== started) return;
       setSelectionNotice(
         `Approved: ${preview.label}. Calendar and Weekly Review refreshed.`,
       );
@@ -308,9 +241,10 @@ export function HagenBriefingView() {
 
   async function handleCancelRun() {
     if (!activeRunId) return;
+    const started = epoch();
     try {
       const res = await cancelHagenRun(activeRunId);
-      setRunState(res);
+      accept(res, started);
     } catch (err) {
       if (err instanceof ApiError && err.code === "unauthorized") {
         markExpired();
@@ -324,10 +258,10 @@ export function HagenBriefingView() {
 
   async function handleResumeRun() {
     if (!activeRunId) return;
+    const started = epoch();
     try {
       const res = await resumeHagenRun(activeRunId);
-      setRunState(res);
-      activateRun(res.run.id);
+      if (accept(res, started)) showRun(res.run.id);
     } catch (err) {
       if (err instanceof ApiError && err.code === "unauthorized") {
         markExpired();
@@ -568,7 +502,6 @@ export function HagenBriefingView() {
           }}
           onRequestFreshPreview={() => {
             if (run?.originalRequest) {
-              clientRequestIdRef.current = crypto.randomUUID();
               void submitRunRequest(run.originalRequest);
             }
           }}
@@ -601,7 +534,6 @@ export function HagenBriefingView() {
             value={promptText}
             placeholder="Can I keep Friday free?"
             onChange={(e) => {
-              clientRequestIdRef.current = crypto.randomUUID();
               setPromptText(e.target.value);
             }}
             className="flex-1 rounded border border-outline-variant bg-surface px-3.5 py-2.5 text-[14px] text-on-surface"
@@ -732,11 +664,11 @@ export function HagenBriefingView() {
                     {validated.singleOptionReason}
                   </p>
                 )}
-                {validated.undoAction && (
+                {validated.undoAction?.type === "undo_ce_study_sessions" && (
                   <div className="pt-1 flex items-center gap-2">
                     {validated.undoAction.undone ? (
                       <span className="text-[12px] font-medium text-on-surface-variant">
-                        Completion undone.
+                        Study update undone.
                       </span>
                     ) : (
                       <button
@@ -746,7 +678,7 @@ export function HagenBriefingView() {
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline-variant bg-surface-container/50 text-[12px] font-medium text-on-surface hover:bg-surface-container disabled:opacity-60"
                       >
                         <RotateCcw className="size-3.5" aria-hidden="true" />
-                        <span>{undoing ? "Undoing..." : "Undo completion"}</span>
+                        <span>{undoing ? "Undoing..." : "Undo study update"}</span>
                       </button>
                     )}
                   </div>

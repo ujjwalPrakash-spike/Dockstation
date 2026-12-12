@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -21,14 +20,11 @@ import {
   ApiError,
   cancelHagenRun,
   createHagenRun,
-  getHagenRun,
   resumeHagenRun,
   undoHagenRun,
-  type HagenRunStatusResponse,
 } from "@/lib/api";
 
-const STORAGE_RUN_KEY = "dockstation.activeHagenRunId";
-const TERMINAL_STATUSES = new Set(["completed", "cancelled", "failed"]);
+import { HAGEN_STORAGE_KEY, TERMINAL_STATUSES, useHagenRun } from "./useHagenRun";
 
 const QUICK_PROMPTS = [
   "How am I doing this week?",
@@ -47,89 +43,43 @@ export function HagenQuickPanel({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const [activeRunId, setActiveRunId] = useState<string | null>(() => {
-    if (typeof window !== "undefined") {
-      return window.localStorage.getItem(STORAGE_RUN_KEY);
-    }
-    return null;
-  });
-  const [runState, setRunState] = useState<HagenRunStatusResponse | null>(null);
-  const clientRequestIdRef = useRef<string>(crypto.randomUUID());
-
-  const pollRun = useCallback(
-    async (runId: string) => {
-      try {
-        const res = await getHagenRun(runId);
-        setRunState(res);
-        if (
-          res.run.status === "completed" &&
-          (res.run.validatedOutput?.summary ||
-            res.run.validatedOutput?.undoAction)
-        ) {
-          onMutationComplete?.();
-        }
-      } catch (err) {
-        if (err instanceof ApiError && err.code === "unauthorized") {
-          onUnauthorized?.();
-          return;
-        }
-        if (err instanceof ApiError && err.status === 404) {
-          if (typeof window !== "undefined") {
-            window.localStorage.removeItem(STORAGE_RUN_KEY);
-          }
-          setActiveRunId(null);
-          setRunState(null);
-        }
-      }
-    },
-    [onMutationComplete, onUnauthorized],
+  const { activeRunId, runState, accept, refresh: pollRun, epoch, reset } = useHagenRun(
+    () => typeof window === "undefined" ? null : window.localStorage.getItem(HAGEN_STORAGE_KEY),
+    onUnauthorized,
+    (message) => setSubmitError(message || null),
   );
-
+  const clientRequestIdRef = useRef({ text: "", parent: undefined as string | undefined, key: crypto.randomUUID() });
+  const submittingRef = useRef(false);
+  const notified = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeRunId) return;
-    const id = setTimeout(() => {
-      void pollRun(activeRunId);
-    }, 0);
-    return () => clearTimeout(id);
-  }, [activeRunId, pollRun]);
-
-  useEffect(() => {
-    if (!activeRunId || !runState) return;
-    if (TERMINAL_STATUSES.has(runState.run.status)) return;
-    const id = setInterval(() => {
-      void pollRun(activeRunId);
-    }, 2000);
-    return () => clearInterval(id);
-  }, [activeRunId, runState, pollRun]);
+    if (runState?.run.status === "completed" && runState.run.validatedOutput?.receipts?.length &&
+        notified.current !== runState.run.id) {
+      notified.current = runState.run.id;
+      onMutationComplete?.();
+    }
+  }, [runState, onMutationComplete]);
 
   async function submitPrompt(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || submitting) return;
+    if (!trimmed || submittingRef.current) return;
+    submittingRef.current = true;
+    const started = epoch();
     setSubmitting(true);
     setSubmitError(null);
     try {
       const parentRunId = runState?.run.id ?? activeRunId ?? undefined;
+      if (clientRequestIdRef.current.text !== trimmed || clientRequestIdRef.current.parent !== parentRunId) {
+        clientRequestIdRef.current = { text: trimmed, parent: parentRunId, key: crypto.randomUUID() };
+      }
       const res = await createHagenRun({
         originalRequest: trimmed,
-        clientRequestId: clientRequestIdRef.current,
+        clientRequestId: clientRequestIdRef.current.key,
         parentRunId,
       });
-      clientRequestIdRef.current = crypto.randomUUID();
-      setPromptText("");
-      setActiveRunId(res.run.id);
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_RUN_KEY, res.run.id);
-      }
-      setRunState({
-        run: res.run,
-        proposals: [],
-      });
-      if (!TERMINAL_STATUSES.has(res.run.status)) {
-        void pollRun(res.run.id);
-      } else {
-        void pollRun(res.run.id);
-      }
+      clientRequestIdRef.current = { text: "", parent: undefined, key: crypto.randomUUID() };
+      if (accept(res, started)) setPromptText("");
     } catch (err) {
+      if (epoch() !== started) return;
       if (err instanceof ApiError && err.code === "unauthorized") {
         onUnauthorized?.();
         return;
@@ -138,6 +88,7 @@ export function HagenQuickPanel({
         err instanceof Error ? err.message : "Failed to reach Hagen.",
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -148,21 +99,17 @@ export function HagenQuickPanel({
   }
 
   function handleResetThread() {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(STORAGE_RUN_KEY);
-    }
-    setActiveRunId(null);
-    setRunState(null);
+    reset();
     setSubmitError(null);
   }
 
   async function handleUndo() {
     if (!runState || undoing) return;
+    const started = epoch();
     setUndoing(true);
     try {
-      await undoHagenRun(runState.run.id);
-      await pollRun(runState.run.id);
-      onMutationComplete?.();
+      const res = await undoHagenRun(runState.run.id);
+      if (accept(res, started)) onMutationComplete?.();
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : "Could not undo action.",
@@ -172,22 +119,25 @@ export function HagenQuickPanel({
     }
   }
 
-  async function handleCancel() {
+  async function changeRun(action: typeof cancelHagenRun) {
     if (!activeRunId) return;
-    const res = await cancelHagenRun(activeRunId);
-    setRunState(res);
+    const started = epoch();
+    try {
+      accept(await action(activeRunId), started);
+    } catch (error) {
+      if (epoch() !== started) return;
+      if (error instanceof ApiError && error.code === "unauthorized") onUnauthorized?.();
+      else setSubmitError(error instanceof Error ? error.message : "Unable to update Hagen’s run.");
+    }
   }
 
-  async function handleResume() {
-    if (!activeRunId) return;
-    const res = await resumeHagenRun(activeRunId);
-    setRunState(res);
-  }
+  const handleCancel = () => void changeRun(cancelHagenRun);
+  const handleResume = () => void changeRun(resumeHagenRun);
 
   const run = runState?.run ?? null;
   const output = run?.validatedOutput ?? null;
   const proposal = runState?.proposals?.[0] ?? null;
-  const isWaiting = run != null && !TERMINAL_STATUSES.has(run.status);
+  const isWaiting = run != null && run.status !== "paused_credential" && !TERMINAL_STATUSES.has(run.status);
 
   return (
     <section
@@ -298,16 +248,6 @@ export function HagenQuickPanel({
                   : "Thinking…"}
               </span>
               <div className="flex items-center gap-2">
-                {run.status === "retry_wait" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleResume()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-outline-variant text-on-surface hover:bg-surface-container"
-                  >
-                    <Play className="size-3" aria-hidden="true" />
-                    Retry now
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => void handleCancel()}
@@ -317,6 +257,20 @@ export function HagenQuickPanel({
                   Cancel
                 </button>
               </div>
+            </div>
+          )}
+
+          {run.status === "paused_credential" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant">
+              <span>Paused on Gemini configuration.</span>
+              <button
+                type="button"
+                onClick={handleResume}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-outline-variant text-on-surface hover:bg-surface-container"
+              >
+                <Play className="size-3" aria-hidden="true" />
+                Resume run
+              </button>
             </div>
           )}
 
@@ -342,7 +296,7 @@ export function HagenQuickPanel({
                   Next: {output.recommendation}
                 </p>
               )}
-              {output.undoAction && !output.undoAction.undone && (
+              {output.undoAction?.type === "undo_ce_study_sessions" && !output.undoAction.undone && (
                 <div>
                   <button
                     type="button"
@@ -366,7 +320,6 @@ export function HagenQuickPanel({
               }}
               onRequestFreshPreview={() => {
                 if (run.originalRequest) {
-                  clientRequestIdRef.current = crypto.randomUUID();
                   void submitPrompt(run.originalRequest);
                 }
               }}
