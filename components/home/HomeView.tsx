@@ -770,45 +770,63 @@ export function HomeView() {
             Calendar unavailable ({calendar.error}).
           </p>
         ) : calendar.data && calendar.data.days.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
-            {calendar.data.days.map((day) => (
-              <div
-                key={day.date}
-                className="rounded border border-outline-variant bg-surface-container/40 p-3 flex flex-col gap-1.5"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[12px] font-medium text-on-surface tabular-nums">
-                    {formatIsoDate(day.date)}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-wide text-on-surface-variant">
-                    {day.purpose.replace(/_/g, " ")}
-                  </span>
-                </div>
-                <div className="text-[12px] text-on-surface-variant tabular-nums">
-                  {day.remainingUnits > 0
-                    ? `${day.remainingUnits}u open of ${day.capacityUnits}u`
-                    : day.capacityUnits > 0
-                      ? `${day.usedUnits}/${day.capacityUnits}u planned`
-                      : "Unavailable"}
-                </div>
-                {day.items.slice(0, 2).map((item) => (
-                  <div
-                    key={`${day.date}-${item.milestoneId}`}
-                    className="text-[11px] text-on-surface truncate"
-                  >
-                    {item.code}: {item.title}
+          <div className="relative pt-2">
+            <div
+              className="hidden lg:block absolute top-4 inset-x-0 h-px bg-primary"
+              aria-hidden="true"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 relative">
+              {calendar.data.days.slice(0, 4).map((day) => {
+                const isProtected =
+                  day.purpose === "contingency" ||
+                  day.socialItems.length > 0;
+                const hasStudy = day.items.length > 0;
+                const primaryTitle =
+                  day.socialItems[0]?.description ??
+                  day.items[0]?.title ??
+                  (day.remainingUnits > 0 ? "Open day" : "Unavailable");
+                const extraCount =
+                  day.items.length + day.socialItems.length - 1;
+                const subtitle =
+                  day.purpose === "contingency"
+                    ? "Contingency buffer"
+                    : day.socialItems.length > 0
+                      ? "Confirmed plan"
+                      : hasStudy
+                        ? extraCount > 0
+                          ? `+${extraCount} more · Study block`
+                          : "Study block"
+                        : day.remainingUnits > 0
+                          ? "Keep free · Open"
+                          : "No study planned";
+
+                return (
+                  <div key={day.date} className="flex flex-col gap-1.5">
+                    <div className="h-4 flex items-center">
+                      <span
+                        className={`w-3 h-3 rounded-full shrink-0 ${
+                          isProtected
+                            ? "bg-primary"
+                            : hasStudy
+                              ? "border-2 border-primary bg-surface-container"
+                              : "border-2 border-primary bg-surface"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <span className="text-[13px] font-medium text-on-surface pt-1 tabular-nums">
+                      {formatIsoDate(day.date)}
+                    </span>
+                    <span className="text-[15px] font-medium text-on-surface leading-snug">
+                      {primaryTitle}
+                    </span>
+                    <span className="text-[13px] text-on-surface-variant">
+                      {subtitle}
+                    </span>
                   </div>
-                ))}
-                {day.socialItems.slice(0, 1).map((soc) => (
-                  <div
-                    key={soc.id}
-                    className="text-[11px] text-on-surface-variant truncate"
-                  >
-                    {soc.description}
-                  </div>
-                ))}
-              </div>
-            ))}
+                );
+              })}
+            </div>
           </div>
         ) : (
           <p className="text-[13px] text-on-surface-variant">
