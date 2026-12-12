@@ -64,6 +64,7 @@ export function PlacementPrepView() {
   const [levelsOpen, setLevelsOpen] = useState(false);
   const [selectedSection, setSelectedSection] = useState<string>("All");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [logOpen, setLogOpen] = useState(false);
   const [correctingId, setCorrectingId] = useState<string | null>(null);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
@@ -128,6 +129,7 @@ export function PlacementPrepView() {
   }, [sheetDetail]);
 
   const filteredProblems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return (sheetDetail?.problems ?? []).filter((p) => {
       if (selectedSection !== "All" && p.section !== selectedSection) {
         return false;
@@ -135,9 +137,17 @@ export function PlacementPrepView() {
       if (flaggedOnly && !p.flaggedForRevisit) {
         return false;
       }
+      if (
+        q &&
+        !p.title.toLowerCase().includes(q) &&
+        !p.section.toLowerCase().includes(q) &&
+        !p.problemCode.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [sheetDetail, selectedSection, flaggedOnly]);
+  }, [sheetDetail, selectedSection, flaggedOnly, searchQuery]);
 
   const problemById = useMemo(() => {
     const map = new Map<string, PlacementSheetDetailResponse["problems"][number]>();
@@ -440,9 +450,20 @@ export function PlacementPrepView() {
                 id="pp-problems-heading"
                 className="font-display text-[24px] leading-[1.15] text-on-surface"
               >
-                Sheet Sections &amp; Flagged Revisits
+                Sheet Sections &amp; Flagged Revisits{" "}
+                <span className="font-sans text-[13px] font-normal text-on-surface-variant tabular-nums">
+                  ({filteredProblems.length} of {sheetDetail?.problems.length ?? 0})
+                </span>
               </h2>
               <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search problems…"
+                  aria-label="Search problems"
+                  className="rounded border border-outline-variant bg-surface px-3 py-1.5 text-[12px] text-on-surface placeholder:text-on-surface-variant/70"
+                />
                 <select
                   aria-label="Filter by section"
                   value={selectedSection}
@@ -477,14 +498,14 @@ export function PlacementPrepView() {
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {filteredProblems.slice(0, 16).map((p) => (
+                {filteredProblems.map((p) => (
                   <div
                     key={p.id}
                     className="rounded border border-outline-variant/80 bg-surface-container/25 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[13px]"
                   >
                     <div className="min-w-0">
                       <div className="font-medium text-on-surface truncate">
-                        {p.problemCode} · {p.title}
+                        {p.title}
                       </div>
                       <div className="text-[11px] text-on-surface-variant">
                         {p.section}
@@ -495,7 +516,7 @@ export function PlacementPrepView() {
                       href={p.sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Open ${p.problemCode}`}
+                      aria-label={`Open ${p.title}`}
                       className="text-on-surface-variant hover:text-on-surface p-1 shrink-0"
                     >
                       <ExternalLink className="size-3.5" aria-hidden="true" />

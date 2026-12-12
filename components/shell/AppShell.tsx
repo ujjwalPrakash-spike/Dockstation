@@ -18,6 +18,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { WORKSPACE_NAV_ITEMS } from "@/lib/navigation";
+import type { WeeklyReviewResponse } from "@/lib/api";
+import { SidebarWeeklySummary } from "@/components/shell/SidebarWeeklySummary";
 
 function NavIcon({ id, active }: { id: string; active: boolean }) {
   const cls = `size-[18px] shrink-0 ${active ? "text-on-surface" : "text-on-surface-variant"}`;
@@ -43,6 +45,7 @@ export interface AppShellProps {
   dateLabel?: string;
   onSignOut?: () => void;
   signingOut?: boolean;
+  weeklySummary?: WeeklyReviewResponse | null;
 }
 
 export function AppShell({
@@ -50,6 +53,7 @@ export function AppShell({
   dateLabel = "Mon, 7 Dec",
   onSignOut,
   signingOut = false,
+  weeklySummary,
 }: AppShellProps) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -148,23 +152,11 @@ export function AppShell({
             </nav>
           </div>
 
-          <div className="flex flex-col gap-6">
-            {/* Subtle one-time artwork entrance */}
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={MOTION_TRANSITIONS.surfaceEnter}
-              className="relative -mx-2 pt-2"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/art/surveyor-theodolite.svg"
-                alt="Engraved surveyor theodolite sketch over topographic contours"
-                width={220}
-                height={170}
-                className="w-full h-36 object-contain"
-              />
-            </motion.div>
+          <div className="flex flex-col gap-4">
+            <SidebarWeeklySummary
+              initialSummary={weeklySummary}
+              tabIndex={sidebarOpen ? 0 : -1}
+            />
 
             <div className="pt-4 border-t border-outline-variant flex flex-col gap-2">
               <div className="flex items-baseline justify-between">

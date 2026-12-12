@@ -17,6 +17,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { AppShell } from "@/components/shell/AppShell";
+import { HagenQuickPanel } from "@/components/hagen/HagenQuickPanel";
 import {
   ApiError,
   getCalendar,
@@ -219,6 +220,7 @@ export function HomeView() {
       dateLabel={dateLabel}
       onSignOut={handleSignOut}
       signingOut={signingOut}
+      weeklySummary={weeklyReview.data}
     >
       {/* Utility controls row: Privacy toggle & live revalidation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -727,6 +729,14 @@ export function HomeView() {
           </div>
         </article>
       </section>
+
+      {/* HAGEN IN MAIN PANEL */}
+      <HagenQuickPanel
+        onMutationComplete={() =>
+          void fetchAllSections({ silent: true, privacyFlag: privacy })
+        }
+        onUnauthorized={markExpired}
+      />
 
       {/* THE WEEK AHEAD STRIP */}
       <section aria-labelledby="week-ahead-heading" className="flex flex-col gap-3">
