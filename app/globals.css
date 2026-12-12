@@ -20,16 +20,6 @@
   --font-body: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
 }
 
-html {
-  scroll-behavior: smooth;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-}
-
 body {
   background-color: var(--ds-surface);
   color: var(--ds-on-surface);

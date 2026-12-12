@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DM_Sans, Instrument_Serif } from "next/font/google";
 import { MotionProvider } from "@/components/MotionProvider";
+import { LenisProvider } from "@/components/LenisProvider";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import "./globals.css";
 
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col bg-surface text-on-surface font-body">
         <MotionProvider>
+          <LenisProvider />
           <AuthProvider>{children}</AuthProvider>
         </MotionProvider>
       </body>
