@@ -279,6 +279,9 @@ export function HagenQuickPanel({
               {run.sanitizedError ?? "Hagen could not complete this request."}
             </p>
           )}
+          {run.status === "cancelled" && run.lastStep === "superseded" && (
+            <p className="text-[13px] text-on-surface">{run.sanitizedError}</p>
+          )}
 
           {output?.needsClarification && output.clarificationQuestion && (
             <p className="text-[14px] text-on-surface">

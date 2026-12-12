@@ -634,8 +634,13 @@ export function HagenBriefingView() {
 
             {run.status === "failed" && (
               <p className="text-[13px] text-on-surface">
-                Unable to complete request ({run.errorCategory ?? "error"}).
+                {run.errorCategory === "rate_limit" && run.sanitizedError
+                  ? run.sanitizedError
+                  : `Unable to complete request (${run.errorCategory ?? "error"}).`}
               </p>
+            )}
+            {run.status === "cancelled" && run.lastStep === "superseded" && (
+              <p className="text-[13px] text-on-surface">{run.sanitizedError}</p>
             )}
 
             {/* Plain-text model / deterministic narrative */}
