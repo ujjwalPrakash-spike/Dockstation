@@ -356,30 +356,71 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
                 const isWholeSet = a.targetCount <= 1;
                 const pct =
                   a.targetCount > 0
-                    ? Math.round((a.completedCount / a.targetCount) * 100)
+                    ? Math.min(100, Math.round((a.completedCount / a.targetCount) * 100))
                     : 0;
+                const radius = 18;
+                const circumference = 2 * Math.PI * radius;
+                const dashOffset = circumference - (pct / 100) * circumference;
+
                 return (
                   <div
                     key={a.id}
-                    className="rounded border border-outline-variant bg-surface-container/30 p-4 flex flex-col gap-2.5 tabular-nums"
+                    className="rounded-xl border border-outline-variant bg-surface-container/30 p-4 flex flex-col gap-3 tabular-nums"
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[15px] font-medium text-on-surface">
-                        {a.resourceName}
-                      </span>
-                      <span className="text-[14px] font-medium text-on-surface shrink-0">
-                        {isWholeSet
-                          ? a.completedCount > 0
-                            ? "Completed"
-                            : "Not started"
-                          : `${a.completedCount}/${a.targetCount}`}
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="text-[15px] font-medium text-on-surface">
+                          {a.resourceName}
+                        </span>
+                        <span className="text-[12px] text-on-surface-variant">
+                          {isWholeSet
+                            ? a.completedCount > 0
+                              ? "Completed"
+                              : "Not started"
+                            : `${a.completedCount}/${a.targetCount} completed`}
+                        </span>
+                      </div>
+
+                      {/* Circular Progress Ring */}
                       <div
-                        className="h-full rounded-full bg-primary transition-all"
-                        style={{ width: `${Math.min(100, pct)}%` }}
-                      />
+                        className="relative size-12 shrink-0 flex items-center justify-center"
+                        role="progressbar"
+                        aria-label={`${a.resourceName} progress`}
+                        aria-valuenow={a.completedCount}
+                        aria-valuemin={0}
+                        aria-valuemax={Math.max(1, a.targetCount)}
+                      >
+                        <svg
+                          className="size-12 -rotate-90"
+                          viewBox="0 0 44 44"
+                          aria-hidden="true"
+                        >
+                          <circle
+                            cx="22"
+                            cy="22"
+                            r={radius}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                            className="text-surface-container"
+                          />
+                          <circle
+                            cx="22"
+                            cy="22"
+                            r={radius}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                            strokeLinecap="round"
+                            strokeDasharray={circumference}
+                            strokeDashoffset={dashOffset}
+                            className="text-primary transition-[stroke-dashoffset] duration-300"
+                          />
+                        </svg>
+                        <span className="absolute text-[10px] font-medium text-on-surface">
+                          {pct}%
+                        </span>
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant">
                       <span>
