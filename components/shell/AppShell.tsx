@@ -83,7 +83,7 @@ export function AppShell({
   }, [drawerOpen]);
 
   return (
-    <div className="min-h-dvh flex flex-col lg:flex-row bg-surface text-on-surface overflow-x-hidden">
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-surface text-on-surface overflow-x-clip">
       {/* Desktop Collapsible Sidebar (w-60 = 240px) */}
       <motion.aside
         initial={false}
@@ -93,9 +93,9 @@ export function AppShell({
         }}
         transition={MOTION_TRANSITIONS.scheduleShift}
         aria-hidden={!sidebarOpen}
-        className="hidden lg:flex shrink-0 overflow-hidden border-r border-outline-variant bg-surface"
+        className="hidden lg:flex lg:sticky lg:top-0 lg:h-dvh lg:self-start shrink-0 overflow-hidden border-r border-outline-variant bg-surface"
       >
-        <div className="w-[240px] min-h-dvh p-6 flex flex-col justify-between">
+        <div className="w-[240px] h-full overflow-y-auto p-6 flex flex-col justify-between gap-6">
           <div className="flex flex-col gap-8">
             <div className="flex items-center justify-between gap-2">
               <Link
