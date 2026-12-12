@@ -2,9 +2,11 @@
 
 import { motion } from "framer-motion";
 import {
+  Check,
   ChevronDown,
   ExternalLink,
   Flag,
+  Loader2,
   PlusCircle,
   RefreshCw,
 } from "lucide-react";
@@ -19,12 +21,39 @@ import {
   getPlacementSheet,
   getPlacementSheets,
   getPlacementSummary,
+  logPlacementSession,
   type PlacementAttemptRecord,
   type PlacementOutcome,
   type PlacementSheetDetailResponse,
   type PlacementSummaryResponse,
 } from "@/lib/api";
-import { formatIsoDate } from "@/lib/format";
+import { formatIsoDate, getTodayKolkataIso } from "@/lib/format";
+
+const NEETCODE_SECTION_ORDER = [
+  "Arrays & Hashing",
+  "Two Pointers",
+  "Sliding Window",
+  "Stack",
+  "Binary Search",
+  "Linked List",
+  "Trees",
+  "Heap / Priority Queue",
+  "Backtracking",
+  "Tries",
+  "Graphs",
+  "Advanced Graphs",
+  "1-D Dynamic Programming",
+  "2-D Dynamic Programming",
+  "Greedy",
+  "Intervals",
+  "Math & Geometry",
+  "Bit Manipulation",
+];
+
+function sectionRank(section: string): number {
+  const idx = NEETCODE_SECTION_ORDER.indexOf(section);
+  return idx === -1 ? NEETCODE_SECTION_ORDER.length : idx;
+}
 import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
@@ -67,6 +96,7 @@ export function PlacementPrepView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [logOpen, setLogOpen] = useState(false);
   const [correctingId, setCorrectingId] = useState<string | null>(null);
+  const [togglingProblemId, setTogglingProblemId] = useState<string | null>(null);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const logTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -125,29 +155,95 @@ export function PlacementPrepView() {
     for (const p of sheetDetail?.problems ?? []) {
       set.add(p.section);
     }
-    return ["All", ...Array.from(set)];
+    const ordered = Array.from(set).sort((a, b) => {
+      const diff = sectionRank(a) - sectionRank(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+    return ["All", ...ordered];
+  }, [sheetDetail]);
+
+  const latestAttemptByProblemId = useMemo(() => {
+    const map = new Map<string, PlacementAttemptRecord>();
+    for (const a of sheetDetail?.attempts ?? []) {
+      if (!map.has(a.problemId)) {
+        map.set(a.problemId, a);
+      }
+    }
+    return map;
   }, [sheetDetail]);
 
   const filteredProblems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return (sheetDetail?.problems ?? []).filter((p) => {
-      if (selectedSection !== "All" && p.section !== selectedSection) {
-        return false;
-      }
-      if (flaggedOnly && !p.flaggedForRevisit) {
-        return false;
-      }
-      if (
-        q &&
-        !p.title.toLowerCase().includes(q) &&
-        !p.section.toLowerCase().includes(q) &&
-        !p.problemCode.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
+    return (sheetDetail?.problems ?? [])
+      .filter((p) => {
+        if (selectedSection !== "All" && p.section !== selectedSection) {
+          return false;
+        }
+        if (flaggedOnly && !p.flaggedForRevisit) {
+          return false;
+        }
+        if (
+          q &&
+          !p.title.toLowerCase().includes(q) &&
+          !p.section.toLowerCase().includes(q) &&
+          !p.problemCode.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const secDiff = sectionRank(a.section) - sectionRank(b.section);
+        if (secDiff !== 0) return secDiff;
+        return a.position - b.position;
+      });
   }, [sheetDetail, selectedSection, flaggedOnly, searchQuery]);
+
+  async function handleQuickToggleSolved(
+    p: PlacementSheetDetailResponse["problems"][number],
+  ) {
+    if (!sheetDetail || togglingProblemId) return;
+    const latest = latestAttemptByProblemId.get(p.id);
+    const isSolved =
+      latest?.outcome === "solved_independently" ||
+      latest?.outcome === "solved_with_help";
+
+    setTogglingProblemId(p.id);
+    setCorrectionError(null);
+    try {
+      if (isSolved && latest) {
+        const res = await correctPlacementAttempt(latest.id, {
+          outcome: "attempted",
+        });
+        setSummary(res.summary);
+      } else {
+        const res = await logPlacementSession({
+          sheetId: sheetDetail.sheet.id,
+          actualDate: getTodayKolkataIso(),
+          clientRequestId: crypto.randomUUID(),
+          attempts: [
+            {
+              problemCode: p.problemCode,
+              outcome: "solved_independently",
+              isRevisit: false,
+            },
+          ],
+        });
+        setSummary(res.summary);
+      }
+      await loadPlacement(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "unauthorized") {
+        markExpired();
+        return;
+      }
+      setCorrectionError(
+        err instanceof Error ? err.message : "Failed to update problem status.",
+      );
+    } finally {
+      setTogglingProblemId(null);
+    }
+  }
 
   const problemById = useMemo(() => {
     const map = new Map<string, PlacementSheetDetailResponse["problems"][number]>();
@@ -498,31 +594,75 @@ export function PlacementPrepView() {
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {filteredProblems.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded border border-outline-variant/80 bg-surface-container/25 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[13px]"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-medium text-on-surface truncate">
-                        {p.title}
-                      </div>
-                      <div className="text-[11px] text-on-surface-variant">
-                        {p.section}
-                        {p.flaggedForRevisit ? " · Flagged for revisit" : ""}
-                      </div>
-                    </div>
-                    <a
-                      href={p.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open ${p.title}`}
-                      className="text-on-surface-variant hover:text-on-surface p-1 shrink-0"
+                {filteredProblems.map((p) => {
+                  const latest = latestAttemptByProblemId.get(p.id);
+                  const isSolved =
+                    latest?.outcome === "solved_independently" ||
+                    latest?.outcome === "solved_with_help";
+                  const isBusy = togglingProblemId === p.id;
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={`rounded-lg border px-3.5 py-2.5 flex items-center justify-between gap-3 text-[13px] transition-colors ${
+                        isSolved
+                          ? "border-success/50 bg-success/10"
+                          : "border-outline-variant/80 bg-surface-container/25"
+                      }`}
                     >
-                      <ExternalLink className="size-3.5" aria-hidden="true" />
-                    </a>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleQuickToggleSolved(p)}
+                          disabled={isBusy}
+                          aria-pressed={isSolved}
+                          aria-label={
+                            isSolved
+                              ? `Mark ${p.title} unsolved`
+                              : `Mark ${p.title} solved`
+                          }
+                          className={`size-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                            isSolved
+                              ? "bg-success border-success text-white"
+                              : "border-outline-variant bg-surface hover:border-primary"
+                          }`}
+                        >
+                          {isBusy ? (
+                            <Loader2
+                              className="size-3 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : isSolved ? (
+                            <Check className="size-3" strokeWidth={2.5} aria-hidden="true" />
+                          ) : null}
+                        </button>
+                        <div className="min-w-0">
+                          <div
+                            className={`font-medium truncate ${
+                              isSolved ? "text-on-surface" : "text-on-surface"
+                            }`}
+                          >
+                            {p.title}
+                          </div>
+                          <div className="text-[11px] text-on-surface-variant">
+                            {p.section}
+                            {isSolved ? " · Solved" : ""}
+                            {p.flaggedForRevisit ? " · Flagged for revisit" : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <a
+                        href={p.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${p.title}`}
+                        className="text-on-surface-variant hover:text-on-surface p-1 shrink-0"
+                      >
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                      </a>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>
