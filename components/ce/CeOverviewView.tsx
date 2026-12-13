@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { CeSubnav } from "@/components/ce/CeSubnav";
-import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
   getCalendar,
@@ -28,8 +27,7 @@ import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
 export function CeOverviewView() {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [chapters, setChapters] = useState<CeChapterSummary[]>([]);
   const [levels, setLevels] = useState<CeReadinessLevel[]>([]);
   const [calendar, setCalendar] = useState<CalendarResponse | null>(null);
@@ -104,21 +102,8 @@ export function CeOverviewView() {
     void loadOverview(true);
   }, true);
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
   return (
-    <AppShell
-      dateLabel={formatIsoDate(asOfDate)}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       <CeSubnav />
 
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -446,6 +431,6 @@ export function CeOverviewView() {
           )}
         </>
       )}
-    </AppShell>
+    </>
   );
 }

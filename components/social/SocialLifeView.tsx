@@ -18,7 +18,6 @@ import {
   type FormEvent,
 } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { AppShell } from "@/components/shell/AppShell";
 import { SocialInteractionPanel } from "@/components/social/SocialInteractionPanel";
 import { SocialPersonJournal } from "@/components/social/SocialPersonJournal";
 import {
@@ -53,8 +52,7 @@ function kindBadgeLabel(kind: SocialPlanKind): string {
 }
 
 export function SocialLifeView() {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [privacy, setPrivacy] = useState(false);
   const [weekStart, setWeekStart] = useState(() =>
     getMondayOfWeekIso(getTodayKolkataIso()),
@@ -267,15 +265,6 @@ export function SocialLifeView() {
     }
   }
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
   const visibleBoardRows = useMemo(() => {
     const rows = board?.people ?? [];
     if (!actionsOnly) return rows;
@@ -317,11 +306,7 @@ export function SocialLifeView() {
   }, [board, mobileDay]);
 
   return (
-    <AppShell
-      dateLabel={formatIsoDate(asOfDate)}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       {/* Header Controls */}
       <section className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant">
         <div className="flex items-center gap-3">
@@ -852,6 +837,6 @@ export function SocialLifeView() {
           />
         </>
       )}
-    </AppShell>
+    </>
   );
 }

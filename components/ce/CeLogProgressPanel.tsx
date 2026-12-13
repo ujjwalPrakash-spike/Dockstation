@@ -1,8 +1,7 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   ApiError,
   correctCeSession,
@@ -11,431 +10,234 @@ import {
   type CeSession,
   type CeSessionMutationResponse,
 } from "@/lib/api";
-import { MOTION_TRANSITIONS } from "@/lib/motion";
+import { getTodayKolkataIso } from "@/lib/format";
 
-interface AssignmentDraft {
-  assignmentId: string;
-  inputMode: "delta" | "cumulative";
-  value: string;
-  bookmark: string;
-  flaggedText: string;
-}
-
-interface CeLogProgressPanelProps {
+interface Props {
   open: boolean;
   chapterId: string;
   chapterTitle: string;
   assignments: CeAssignment[];
-  defaultDate: string;
-  defaultConfidence: number | null;
+  revisionTotal: number;
   editingSession: CeSession | null;
   onClose: () => void;
   onSaved: (res: CeSessionMutationResponse) => void;
   onUnauthorized: () => void;
-  restoreFocusTo: React.RefObject<HTMLButtonElement | null>;
+  restoreFocusTo: RefObject<HTMLButtonElement | null>;
 }
 
-function buildInitialDrafts(
-  assignments: CeAssignment[],
-  editingSession: CeSession | null,
-): AssignmentDraft[] {
-  return assignments.map((a) => {
-    const existing = editingSession?.items.find((i) => i.assignmentId === a.id);
-    if (existing) {
-      return {
-        assignmentId: a.id,
-        inputMode: existing.inputMode,
-        value: String(existing.quantityDelta),
-        bookmark: existing.bookmark ?? a.bookmark ?? "",
-        flaggedText: (existing.flaggedItems ?? a.flaggedItems ?? []).join(", "),
-      };
-    }
-    return {
-      assignmentId: a.id,
-      inputMode: "delta",
-      value: "0",
-      bookmark: a.bookmark ?? "",
-      flaggedText: (a.flaggedItems ?? []).join(", "),
-    };
-  });
-}
+const inputClass = "rounded border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface";
 
-export function CeLogProgressPanel(props: CeLogProgressPanelProps) {
-  const { open, editingSession, onClose, restoreFocusTo } = props;
-
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        onClose();
-        restoreFocusTo.current?.focus();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, restoreFocusTo]);
-
-  return (
-    <AnimatePresence>
-      {open && (
-        <CeLogProgressForm
-          key={editingSession?.id ?? "new"}
-          {...props}
-        />
-      )}
-    </AnimatePresence>
-  );
+export function CeLogProgressPanel(props: Props) {
+  return props.open ? <CeLogProgressForm key={props.editingSession?.id ?? "new"} {...props} /> : null;
 }
 
 function CeLogProgressForm({
-  chapterId,
-  chapterTitle,
-  assignments,
-  defaultDate,
-  defaultConfidence,
-  editingSession,
-  onClose,
-  onSaved,
-  onUnauthorized,
-  restoreFocusTo,
-}: CeLogProgressPanelProps) {
-  const [actualDate, setActualDate] = useState(
-    editingSession?.actualDate ?? defaultDate,
-  );
-  const [confidence, setConfidence] = useState<string>(
-    editingSession?.manualConfidence != null
-      ? String(editingSession.manualConfidence)
-      : defaultConfidence != null
-        ? String(defaultConfidence)
-        : "",
-  );
+  chapterId, chapterTitle, assignments, revisionTotal, editingSession,
+  onClose, onSaved, onUnauthorized, restoreFocusTo,
+}: Props) {
+  const [date, setDate] = useState(() => editingSession?.actualDate ?? getTodayKolkataIso());
+  const [confidence, setConfidence] = useState("");
   const [note, setNote] = useState(editingSession?.note ?? "");
-  const [drafts, setDrafts] = useState<AssignmentDraft[]>(() =>
-    buildInitialDrafts(assignments, editingSession),
+  const [revisions, setRevisions] = useState(String(editingSession?.revisionCount ?? ""));
+  const [drafts, setDrafts] = useState<Record<string, { count: string; bookmark?: string; flags?: string }>>(
+    () => Object.fromEntries((editingSession?.items ?? []).map((item) => [
+      item.assignmentId,
+      { count: String(item.quantityDelta) },
+    ])),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const clientRequestIdRef = useRef<string>(crypto.randomUUID());
-  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const inFlight = useRef(false);
+  const request = useRef<{ fingerprint: string; id: string } | null>(null);
 
   useEffect(() => {
-    closeBtnRef.current?.focus();
-  }, []);
+    const element = dialog.current;
+    const trigger = restoreFocusTo.current;
+    element?.showModal();
+    return () => {
+      element?.close();
+      trigger?.focus({ preventScroll: true });
+    };
+  }, [restoreFocusTo]);
 
-  function updateDraft(
-    assignmentId: string,
-    patch: Partial<AssignmentDraft>,
-  ) {
-    // Genuinely new input -> new idempotency key; retrying identical form keeps same key
-    clientRequestIdRef.current = crypto.randomUUID();
-    setDrafts((prev) =>
-      prev.map((d) =>
-        d.assignmentId === assignmentId ? { ...d, ...patch } : d,
-      ),
-    );
+  const groups = [
+    { title: "Lectures", resources: assignments.filter((a) => a.kind === "lectures") },
+    { title: "Questions", resources: assignments.filter((a) => a.kind === "workbook" || a.kind === "pyq") },
+    { title: "Other resources", resources: assignments.filter((a) => !["lectures", "workbook", "pyq"].includes(a.kind)) },
+  ];
+  const recordedRevisions = editingSession?.revisionCount ?? 0;
+  const otherRevisions = Math.max(0, revisionTotal - recordedRevisions);
+  const addedRevisions = Number(revisions);
+  const validRevisions = Number.isSafeInteger(addedRevisions) && addedRevisions >= 0 && addedRevisions <= 2_147_483_647;
+
+  function row(assignment: CeAssignment) {
+    const previous = editingSession?.items.find((item) => item.assignmentId === assignment.id);
+    const baseline = assignment.completedCount - (previous?.quantityDelta ?? 0);
+    const draft = drafts[assignment.id] ?? { count: "" };
+    const added = Number(draft.count);
+    const updated = baseline + added;
+    return { previous, baseline, draft, updated, added, valid: Number.isSafeInteger(added) && added >= 0 && updated <= assignment.targetCount };
   }
 
-  function handleClose() {
-    onClose();
-    requestAnimationFrame(() => {
-      restoreFocusTo.current?.focus();
-    });
+  const rows = assignments.map((assignment) => ({ assignment, ...row(assignment) }));
+  const affectedRows = rows.filter(({ added, previous, draft }) =>
+    editingSession ? !!previous : added > 0 || draft.bookmark !== undefined || draft.flags !== undefined,
+  );
+  const valid = validRevisions && affectedRows.every((item) => item.valid);
+  const hasProgress = !!editingSession || affectedRows.length > 0 || addedRevisions > 0;
+  const preview = affectedRows
+    .filter(({ added, previous }) => added !== (previous?.quantityDelta ?? 0))
+    .map(({ assignment, updated }) => `${assignment.resourceName}: ${assignment.completedCount} → ${updated}`);
+  if (addedRevisions !== recordedRevisions) preview.push(`Revisions: ${revisionTotal} → ${otherRevisions + addedRevisions}`);
+
+  function updateDraft(id: string, change: Partial<{ count: string; bookmark: string; flags: string }>) {
+    setDrafts((current) => ({ ...current, [id]: { ...(current[id] ?? { count: "" }), ...change } }));
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valid || !hasProgress || inFlight.current) return;
+    const items = affectedRows.map(({ assignment, draft, added }) => ({
+      assignmentId: assignment.id,
+      inputMode: "delta" as const,
+      value: added,
+      ...(draft.bookmark !== undefined ? { bookmark: draft.bookmark.trim() } : {}),
+      ...(draft.flags !== undefined ? { flaggedItems: draft.flags.split(",").map((flag) => flag.trim()).filter(Boolean) } : {}),
+    }));
+    const common = { items, revisionCount: addedRevisions };
+    const chapterInput = {
+      ...common,
+      chapterId,
+      actualDate: date,
+      manualConfidence: confidence ? Number(confidence) : undefined,
+      note: note.trim() || undefined,
+    };
+    const correction = { ...common, note: note.trim() || null };
+    const fingerprint = JSON.stringify(editingSession ? correction : chapterInput);
+    if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, id: crypto.randomUUID() };
+    const clientRequestId = request.current.id;
+    inFlight.current = true;
+    setSaving(true);
     setError(null);
-
-    const items = drafts
-      .map((d) => {
-        const numeric = Number(d.value);
-        const flagged = d.flaggedText
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        return {
-          assignmentId: d.assignmentId,
-          inputMode: d.inputMode,
-          value: Number.isFinite(numeric) ? numeric : 0,
-          bookmark: d.bookmark.trim() || undefined,
-          flaggedItems: flagged,
-        };
-      })
-      .filter(
-        (item) =>
-          editingSession != null ||
-          item.value > 0 ||
-          item.inputMode === "cumulative",
-      );
-
-    if (items.length === 0) {
-      setError(
-        "Enter at least one completed item (added this session or total reached).",
-      );
-      return;
-    }
-
-    setSubmitting(true);
     try {
-      let res: CeSessionMutationResponse;
-      if (editingSession) {
-        res = await correctCeSession(editingSession.id, {
-          clientRequestId: clientRequestIdRef.current,
-          note: note.trim() || undefined,
-          items,
-        });
-      } else {
-        res = await logCeSession({
-          chapterId,
-          actualDate,
-          manualConfidence: confidence ? Number(confidence) : undefined,
-          note: note.trim() || undefined,
-          clientRequestId: clientRequestIdRef.current,
-          items,
-        });
-      }
-      // New key for next genuinely new action
-      clientRequestIdRef.current = crypto.randomUUID();
-      onSaved(res);
-      handleClose();
+      const result = editingSession
+        ? await correctCeSession(editingSession.id, { ...correction, clientRequestId })
+        : await logCeSession({ ...chapterInput, clientRequestId });
+      onSaved(result);
+      onClose();
     } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        onUnauthorized();
-        return;
-      }
-      // Keep entered values intact so owner can fix or retry with the SAME clientRequestId
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to save progress. Your entries were preserved; try again.",
-      );
+      if (err instanceof ApiError && err.code === "unauthorized") onUnauthorized();
+      else setError(err instanceof Error ? err.message : "Unable to save. Your entries are still here.");
     } finally {
-      setSubmitting(false);
+      inFlight.current = false;
+      setSaving(false);
     }
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end lg:items-center lg:justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label={editingSession ? "Correct study session" : "Log progress"}
+    <dialog
+      ref={dialog}
+      aria-labelledby="ce-study-drawer-title"
+      data-workspace-drawer
+      className="fixed inset-x-0 inset-y-auto bottom-0 m-0 h-[min(92dvh,48rem)] max-h-none w-full max-w-none rounded-t-xl border border-outline-variant bg-surface text-on-surface backdrop:bg-on-surface/25 lg:inset-y-0 lg:left-auto lg:right-0 lg:h-dvh lg:w-[460px] lg:rounded-none"
+      onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}
     >
-          <motion.button
-            type="button"
-            aria-label="Close progress panel"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={MOTION_TRANSITIONS.stateChange}
-            onClick={handleClose}
-            className="fixed inset-0 bg-on-surface/25"
-          />
+      <form onSubmit={save} className="flex h-full min-h-0 flex-col">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-outline-variant p-5">
+          <div>
+            <p className="text-xs text-on-surface-variant">{editingSession ? "Correct study session" : "Study session"}</p>
+            <h2 id="ce-study-drawer-title" className="mt-1 font-display text-[26px] leading-tight">{chapterTitle}</h2>
+          </div>
+          <button type="button" aria-label="Close study progress" onClick={onClose} disabled={saving} className="inline-grid size-10 shrink-0 place-items-center rounded hover:bg-surface-container">
+            <X className="size-5" aria-hidden="true" />
+          </button>
+        </header>
 
-          <motion.div
-            initial={{ y: 24, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 24, opacity: 0 }}
-            transition={MOTION_TRANSITIONS.surfaceEnter}
-            className="relative z-10 w-full lg:w-[440px] lg:h-full max-h-[90vh] lg:max-h-none overflow-y-auto bg-surface border-t lg:border-t-0 lg:border-l border-outline-variant rounded-t-xl lg:rounded-none p-5 lg:p-6 flex flex-col gap-5"
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-outline-variant">
-              <div>
-                <p className="text-[12px] text-on-surface-variant">
-                  {editingSession ? "Correct previous session" : "Log study burst"}
-                </p>
-                <h2 className="font-display text-[26px] leading-[1.15] text-on-surface">
-                  {chapterTitle}
-                </h2>
-              </div>
-              <button
-                ref={closeBtnRef}
-                type="button"
-                onClick={handleClose}
-                aria-label="Close progress panel"
-                className="w-10 h-10 inline-flex items-center justify-center rounded text-on-surface hover:bg-surface-container"
-              >
-                <X className="size-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              {!editingSession && (
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1 text-[12px] text-on-surface-variant">
-                    <span>Study date</span>
-                    <input
-                      type="date"
-                      value={actualDate}
-                      onChange={(e) => {
-                        clientRequestIdRef.current = crypto.randomUUID();
-                        setActualDate(e.target.value);
-                      }}
-                      required
-                      className="rounded border border-outline-variant bg-surface px-3 py-2 text-[13px] text-on-surface"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[12px] text-on-surface-variant">
-                    <span>Confidence (1–5)</span>
-                    <select
-                      value={confidence}
-                      onChange={(e) => {
-                        clientRequestIdRef.current = crypto.randomUUID();
-                        setConfidence(e.target.value);
-                      }}
-                      className="rounded border border-outline-variant bg-surface px-3 py-2 text-[13px] text-on-surface"
-                    >
-                      <option value="">Unchanged</option>
-                      <option value="1">1 · Very shaky</option>
-                      <option value="2">2 · Shaky</option>
-                      <option value="3">3 · Developing</option>
-                      <option value="4">4 · Steady</option>
-                      <option value="5">5 · Exam-ready</option>
-                    </select>
-                  </label>
-                </div>
-              )}
-
-              {drafts.map((draft) => {
-                const assignment = assignments.find(
-                  (a) => a.id === draft.assignmentId,
-                );
-                if (!assignment) return null;
-                return (
-                  <div
-                    key={assignment.id}
-                    className="rounded border border-outline-variant bg-surface-container/40 p-3.5 flex flex-col gap-3"
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[13px] font-medium text-on-surface">
-                        {assignment.resourceName}
-                      </span>
-                      <span className="text-[12px] text-on-surface-variant tabular-nums">
-                        Current: {assignment.completedCount}/
-                        {assignment.targetCount}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="flex flex-col gap-1 text-[11px] text-on-surface-variant">
-                        <span>Entry mode</span>
-                        <select
-                          aria-label={`${assignment.resourceName} entry mode`}
-                          value={draft.inputMode}
-                          onChange={(e) =>
-                            updateDraft(assignment.id, {
-                              inputMode: e.target.value as
-                                | "delta"
-                                | "cumulative",
-                            })
-                          }
-                          className="rounded border border-outline-variant bg-surface px-2.5 py-2 text-[13px] text-on-surface"
-                        >
-                          <option value="delta">Added this session</option>
-                          <option value="cumulative">Total reached</option>
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1 text-[11px] text-on-surface-variant">
-                        <span>
-                          {draft.inputMode === "delta"
-                            ? "Count added"
-                            : "Total reached"}
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={assignment.targetCount}
-                          aria-label={`${assignment.resourceName} count`}
-                          value={draft.value}
-                          onChange={(e) =>
-                            updateDraft(assignment.id, {
-                              value: e.target.value,
-                            })
-                          }
-                          className="rounded border border-outline-variant bg-surface px-2.5 py-2 text-[13px] text-on-surface tabular-nums"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="flex flex-col gap-1 text-[11px] text-on-surface-variant">
-                        <span>Bookmark</span>
-                        <input
-                          type="text"
-                          value={draft.bookmark}
-                          placeholder="e.g. Q19"
-                          onChange={(e) =>
-                            updateDraft(assignment.id, {
-                              bookmark: e.target.value,
-                            })
-                          }
-                          className="rounded border border-outline-variant bg-surface px-2.5 py-2 text-[13px] text-on-surface"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-[11px] text-on-surface-variant">
-                        <span>Retry flags</span>
-                        <input
-                          type="text"
-                          value={draft.flaggedText}
-                          placeholder="e.g. Q16, Q18"
-                          onChange={(e) =>
-                            updateDraft(assignment.id, {
-                              flaggedText: e.target.value,
-                            })
-                          }
-                          className="rounded border border-outline-variant bg-surface px-2.5 py-2 text-[13px] text-on-surface"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                );
-              })}
-
-              <label className="flex flex-col gap-1 text-[12px] text-on-surface-variant">
-                <span>Session note</span>
-                <input
-                  type="text"
-                  value={note}
-                  placeholder="Optional study note"
-                  onChange={(e) => {
-                    clientRequestIdRef.current = crypto.randomUUID();
-                    setNote(e.target.value);
-                  }}
-                  className="rounded border border-outline-variant bg-surface px-3 py-2 text-[13px] text-on-surface"
-                />
+        <div data-lenis-prevent className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-5">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex min-w-0 flex-col gap-1 text-xs">Study date
+              <input type="date" required value={date} disabled={!!editingSession || saving} onChange={(e) => setDate(e.target.value)} className={inputClass} />
+            </label>
+            {!editingSession && (
+              <label className="flex min-w-0 flex-col gap-1 text-xs">Confidence
+                <select value={confidence} disabled={saving} onChange={(e) => setConfidence(e.target.value)} className={inputClass}>
+                  <option value="">Optional</option>
+                  {[1, 2, 3, 4, 5].map((rating) => <option key={rating}>{rating}</option>)}
+                </select>
               </label>
+            )}
+          </div>
 
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded border border-outline-variant bg-surface-container p-3 text-[13px] text-on-surface"
-                >
-                  {error}
-                </div>
-              )}
+          {groups.map(({ title, resources }) => {
+            const visible = resources.filter((a) => !editingSession || editingSession.items.some((item) => item.assignmentId === a.id));
+            if (visible.length === 0) return null;
+            return (
+              <fieldset key={title} className="flex flex-col gap-2 border-t border-outline-variant/60 pt-2">
+                <legend className="pr-2 text-sm font-semibold">{title}</legend>
+                {visible.map((a) => {
+                  const { draft, baseline, updated, valid: validCount, previous } = row(a);
+                  return (
+                    <div key={a.id} className="flex flex-col gap-1.5">
+                      <div className="flex items-end justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">{a.resourceName}</p>
+                          <p className="text-xs text-on-surface-variant tabular-nums">
+                            {baseline}/{a.targetCount} before
+                            {validCount && <> · {updated}/{a.targetCount} after · {a.targetCount - updated} left</>}
+                          </p>
+                        </div>
+                        <label className="flex w-24 shrink-0 flex-col gap-1 text-xs">
+                          {editingSession ? "Session count" : "Add"}
+                          <input aria-label={`${a.resourceName} count`} type="number" min="0" max={Math.max(0, a.targetCount - baseline)} step="1" placeholder="0" value={draft.count} disabled={saving} onChange={(e) => updateDraft(a.id, { count: e.target.value })} className={inputClass} />
+                        </label>
+                      </div>
+                      {!validCount && <p className="text-xs text-error">Enter up to {Math.max(0, a.targetCount - baseline)}.</p>}
+                      <details className="text-xs text-on-surface-variant">
+                        <summary className="cursor-pointer">Bookmark and flags</summary>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <label className="flex min-w-0 flex-col gap-1">Bookmark
+                            <input className={inputClass} value={draft.bookmark ?? previous?.bookmark ?? a.bookmark ?? ""} disabled={saving} onChange={(e) => updateDraft(a.id, { bookmark: e.target.value })} />
+                          </label>
+                          <label className="flex min-w-0 flex-col gap-1">Flagged items
+                            <input className={inputClass} value={draft.flags ?? (previous?.flaggedItems ?? a.flaggedItems).join(", ")} disabled={saving} onChange={(e) => updateDraft(a.id, { flags: e.target.value })} />
+                          </label>
+                        </div>
+                      </details>
+                    </div>
+                  );
+                })}
+              </fieldset>
+            );
+          })}
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="px-4 py-2.5 rounded border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-container"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-5 py-2.5 rounded bg-primary text-on-primary text-[13px] font-medium disabled:opacity-60"
-                >
-                  {submitting
-                    ? "Saving..."
-                    : editingSession
-                      ? "Save correction"
-                      : "Save study burst"}
-                </button>
-              </div>
-            </form>
-          </motion.div>
+          <div className="flex items-end justify-between gap-3 border-t border-outline-variant/60 pt-3">
+            <div>
+              <p className="text-sm font-semibold">Revision practice</p>
+              <p className="text-xs text-on-surface-variant tabular-nums">{otherRevisions} before · {validRevisions ? otherRevisions + addedRevisions : "—"} after</p>
+              <p className="text-xs text-on-surface-variant">Informal repetitions, separate from scheduled revisions.</p>
+            </div>
+            <label className="flex w-24 shrink-0 flex-col gap-1 text-xs">This session
+              <input aria-label="Revisions completed" type="number" min="0" max="2147483647" step="1" placeholder="0" value={revisions} disabled={saving} onChange={(e) => setRevisions(e.target.value)} className={inputClass} />
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1 text-xs">Session note
+            <textarea rows={4} maxLength={1000} value={note} disabled={saving} onChange={(event) => setNote(event.target.value)} className={`${inputClass} resize-y`} />
+          </label>
         </div>
+
+        <footer className="flex shrink-0 flex-col gap-3 border-t border-outline-variant bg-surface p-4">
+          <p aria-live="polite" className="line-clamp-2 text-xs text-on-surface-variant" title={preview.join(" · ")}>{preview.length ? preview.join(" · ") : "Enter progress to see what will change."}</p>
+          {error && <p role="alert" className="text-sm text-error">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={saving} className="rounded border border-outline-variant px-4 py-2 text-sm">Cancel</button>
+            <button type="submit" disabled={saving || !valid || !hasProgress} className="rounded bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">
+              {saving ? "Saving…" : editingSession ? "Save correction" : "Save progress"}
+            </button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
   );
 }

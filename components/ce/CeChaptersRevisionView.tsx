@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { CeRevisionActions } from "@/components/ce/CeRevisionActions";
 import { CeSubnav } from "@/components/ce/CeSubnav";
-import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
   getCalendar,
@@ -21,8 +20,7 @@ import { addDaysIso, formatIsoDate, getTodayKolkataIso } from "@/lib/format";
 import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
 export function CeChaptersRevisionView() {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [details, setDetails] = useState<CeChapterDetail[]>([]);
   const [compare, setCompare] = useState<PlanCompareResponse | null>(null);
   const [calendarDatesByMilestone, setCalendarDatesByMilestone] = useState<
@@ -122,21 +120,8 @@ export function CeChaptersRevisionView() {
     return map;
   }, [compare]);
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
   return (
-    <AppShell
-      dateLabel={formatIsoDate(asOfDate)}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       <CeSubnav />
 
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -316,6 +301,6 @@ export function CeChaptersRevisionView() {
           })}
         </div>
       )}
-    </AppShell>
+    </>
   );
 }

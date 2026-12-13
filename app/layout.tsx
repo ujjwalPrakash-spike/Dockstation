@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { AuthGate } from "@/components/auth/AuthGate";
+import { AppShell } from "@/components/shell/AppShell";
 import { MotionProvider } from "@/components/MotionProvider";
 import { LenisProvider } from "@/components/LenisProvider";
 import { AuthProvider } from "@/components/auth/AuthProvider";
@@ -20,7 +22,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-surface text-on-surface font-body">
         <MotionProvider>
           <LenisProvider />
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <AuthGate>
+              <AppShell>{children}</AppShell>
+            </AuthGate>
+          </AuthProvider>
         </MotionProvider>
       </body>
     </html>

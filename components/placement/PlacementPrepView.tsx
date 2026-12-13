@@ -14,7 +14,6 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { PlacementLogPanel } from "@/components/placement/PlacementLogPanel";
-import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
   correctPlacementAttempt,
@@ -82,8 +81,7 @@ function outcomeLabel(outcome: PlacementOutcome): string {
 }
 
 export function PlacementPrepView() {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sheetDetail, setSheetDetail] =
@@ -278,18 +276,6 @@ export function PlacementPrepView() {
     }
   }
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
-  const dateLabel = summary?.asOfDate
-    ? formatIsoDate(summary.asOfDate)
-    : "Mon, 7 Dec";
 
   const pct =
     summary && summary.totalProblems > 0
@@ -297,11 +283,7 @@ export function PlacementPrepView() {
       : 0;
 
   return (
-    <AppShell
-      dateLabel={dateLabel}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       {loading ? (
         <p className="py-8 text-[14px] text-on-surface-variant">
           Loading Placement Prep...
@@ -757,6 +739,6 @@ export function PlacementPrepView() {
           />
         </>
       )}
-    </AppShell>
+    </>
   );
 }

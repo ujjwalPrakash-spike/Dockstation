@@ -12,7 +12,6 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
   getCalendar,
@@ -51,8 +50,7 @@ function purposeBadge(day: CalendarDay): string {
 }
 
 export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [privacy, setPrivacy] = useState(false);
   const [weekStart, setWeekStart] = useState(() =>
     getMondayOfWeekIso(getTodayKolkataIso()),
@@ -183,21 +181,8 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
     );
   }, [calendar, selectedDay]);
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
   return (
-    <AppShell
-      dateLabel={formatIsoDate(asOfDate)}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       {/* Header & Mode Switch */}
       <section className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant">
         <div>
@@ -737,6 +722,6 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
           )}
         </>
       )}
-    </AppShell>
+    </>
   );
 }

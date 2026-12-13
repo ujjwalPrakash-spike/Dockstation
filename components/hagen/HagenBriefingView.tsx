@@ -22,7 +22,6 @@ import {
 } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { HagenPlanReview } from "@/components/hagen/HagenPlanReview";
-import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
   approveHagenProposal,
@@ -43,12 +42,11 @@ function verdictBadge(verdict: string): string {
 }
 
 export function HagenBriefingView() {
-  const { signOut, markExpired } = useAuth();
+  const { markExpired } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const urlRunId = searchParams.get("runId");
 
-  const [signingOut, setSigningOut] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const [review, setReview] = useState<WeeklyReviewResponse | null>(null);
   const [loadingReview, setLoadingReview] = useState(true);
@@ -75,7 +73,7 @@ export function HagenBriefingView() {
   }, [privacy]);
 
   const loadWeeklyReview = useCallback(
-    async (options?: { silent?: boolean; privacyFlag?: boolean }) => {
+    async (options?: { silent?: boolean; privacyFlag?: boolean; refresh?: boolean }) => {
       const silent = options?.silent ?? false;
       const priv = options?.privacyFlag ?? privacy;
       const seq = ++requestSeqRef.current;
@@ -87,7 +85,7 @@ export function HagenBriefingView() {
         setReviewError(null);
       }
       try {
-        const res = await getWeeklyReview(priv);
+        const res = await getWeeklyReview(priv, options?.refresh);
         if (isStale()) return;
         setReview(res);
         setReviewError(null);
@@ -119,7 +117,7 @@ export function HagenBriefingView() {
   }, [loadWeeklyReview, privacy]);
 
   useFocusRevalidation(() => {
-    void loadWeeklyReview({ silent: true, privacyFlag: privacy });
+    void loadWeeklyReview({ silent: true, privacyFlag: privacy, refresh: true });
   }, true);
 
   function showRun(runId: string) {
@@ -273,27 +271,12 @@ export function HagenBriefingView() {
     }
   }
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
   const run = runState?.run ?? null;
   const proposal = runState?.proposals?.[0] ?? null;
   const validated = run?.validatedOutput ?? null;
 
   return (
-    <AppShell
-      dateLabel={
-        review?.asOfDate ? formatIsoDate(review.asOfDate) : "Mon, 7 Dec"
-      }
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       {/* Header & Controls */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center pb-6 border-b border-outline-variant">
         <div className="lg:col-span-8 flex flex-col gap-2">
@@ -337,7 +320,7 @@ export function HagenBriefingView() {
             <button
               type="button"
               onClick={() =>
-                void loadWeeklyReview({ silent: false, privacyFlag: privacy })
+                void loadWeeklyReview({ silent: false, privacyFlag: privacy, refresh: true })
               }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline-variant text-[12px] font-medium text-on-surface-variant hover:text-on-surface"
             >
@@ -360,24 +343,24 @@ export function HagenBriefingView() {
       </section>
 
       {/* THREE GOAL VERDICTS + WEEKLY REVIEW FACTS */}
-      {loadingReview ? (
+      {(loadingReview || (review && !reviewError)) && review?.privacy !== privacy ? (
         <p className="py-4 text-[14px] text-on-surface-variant">
           Loading Weekly Review...
         </p>
-      ) : reviewError ? (
+      ) : reviewError && review?.privacy !== privacy ? (
         <div className="rounded border border-outline-variant bg-surface-container p-4 flex items-center justify-between gap-4">
           <p className="text-[13px] text-on-surface">{reviewError}</p>
           <button
             type="button"
             onClick={() =>
-              void loadWeeklyReview({ silent: false, privacyFlag: privacy })
+              void loadWeeklyReview({ silent: false, privacyFlag: privacy, refresh: true })
             }
             className="px-3 py-1.5 rounded border border-outline-variant bg-surface text-[12px] font-medium"
           >
             Retry
           </button>
         </div>
-      ) : review ? (
+      ) : review?.privacy === privacy ? (
         <section
           aria-label="Weekly Review verdicts"
           className="flex flex-col gap-4 pb-6 border-b border-outline-variant"
@@ -790,6 +773,6 @@ export function HagenBriefingView() {
         )}
 
       </section>
-    </AppShell>
+    </>
   );
 }

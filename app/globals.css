@@ -30,3 +30,16 @@ body {
   outline: var(--ds-focus-ring);
   outline-offset: 2px;
 }
+
+/* Keep wheel, touch, and keyboard scrolling without competing visible tracks. */
+html, * {
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+html:has(dialog[data-workspace-drawer][open]) {
+  overflow: hidden;
+}

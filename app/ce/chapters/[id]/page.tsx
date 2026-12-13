@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { AuthGate } from "@/components/auth/AuthGate";
 import { CeChapterDetailView } from "@/components/ce/CeChapterDetailView";
 
 async function CeChapterDetailLoader({
@@ -8,11 +7,7 @@ async function CeChapterDetailLoader({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return (
-    <AuthGate>
-      <CeChapterDetailView chapterId={id} />
-    </AuthGate>
-  );
+  return <CeChapterDetailView chapterId={id} />;
 }
 
 export default function CeChapterDetailPage({

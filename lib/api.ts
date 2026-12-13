@@ -122,6 +122,7 @@ export interface CeSession {
   recordedAt: string;
   manualConfidence: number | null;
   note: string | null;
+  revisionCount?: number;
   items: CeSessionItem[];
 }
 
@@ -278,6 +279,7 @@ export interface LogCeSessionPayload {
   actualDate: string;
   manualConfidence?: number;
   note?: string;
+  revisionCount?: number;
   clientRequestId: string;
   items: Array<{
     assignmentId: string;
@@ -290,7 +292,8 @@ export interface LogCeSessionPayload {
 
 export interface CorrectCeSessionPayload {
   clientRequestId: string;
-  note?: string;
+  note?: string | null;
+  revisionCount?: number;
   items: Array<{
     assignmentId: string;
     inputMode: "delta" | "cumulative";
@@ -450,7 +453,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, code, msg, details);
   }
 
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  if (
+    init?.method &&
+    /^(?:\/(?:ce|placement|social|plans)\/|\/hagen\/(?:proposals\/[^/]+\/approve|runs\/[^/]+\/undo)$)/.test(path)
+  ) {
+    invalidateWeeklyReviews();
+  } else if (/^\/hagen\/runs(?:\/[^/]+)?$/.test(path)) {
+    observeHagenReceipts((data as HagenRunStatusResponse).run);
+  }
+  return data;
 }
 
 export function getAuthMe(): Promise<AuthSessionResponse> {
@@ -486,6 +498,20 @@ export function getCeChapterDetail(chapterId: string): Promise<CeChapterDetail> 
 
 export function getCeReadiness(): Promise<CeReadinessResponse> {
   return apiFetch<CeReadinessResponse>("/ce/readiness");
+}
+
+export function addCePracticeAssignment(chapterId: string, data: { resourceName: string; passNumber: number; targetCount?: number }) {
+  return apiFetch<CeAssignment>(`/ce/chapters/${chapterId}/assignments`, {
+    method: "POST",
+    body: JSON.stringify({ kind: "workbook", ...data }),
+  });
+}
+
+export function updateCeAssignment(assignmentId: string, data: { resourceName: string; targetCount: number }) {
+  return apiFetch<CeAssignment>(`/ce/assignments/${assignmentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
 }
 
 export function logCeSession(
@@ -607,12 +633,94 @@ export function approveHagenProposal(
   });
 }
 
+interface WeeklyReviewEntry {
+  data?: WeeklyReviewResponse | null;
+  pending?: Promise<WeeklyReviewResponse>;
+  revision: number;
+}
+
+const weeklyReviews = new Map<boolean, WeeklyReviewEntry>();
+const weeklyReviewListeners = new Set<() => void>();
+const seenHagenReceipts = new Map<string, number>();
+
+function observeHagenReceipts(run: HagenRunRecord) {
+  const output = run.validatedOutput;
+  if (!output || !("receipts" in output) || !Array.isArray(output.receipts)) return;
+  const count = output.receipts.length;
+  if (count > (seenHagenReceipts.get(run.id) ?? 0)) {
+    seenHagenReceipts.set(run.id, count);
+    invalidateWeeklyReviews();
+  }
+}
+
+export function subscribeWeeklyReview(listener: () => void) {
+  weeklyReviewListeners.add(listener);
+  return () => { weeklyReviewListeners.delete(listener); };
+}
+
+export function getWeeklyReviewSnapshot() {
+  return weeklyReviews.get(false)?.data;
+}
+
+function notifyWeeklyReview() {
+  for (const listener of weeklyReviewListeners) listener();
+}
+
+export function clearWeeklyReviews() {
+  weeklyReviews.clear();
+  seenHagenReceipts.clear();
+  notifyWeeklyReview();
+}
+
 export function getWeeklyReview(
   privacy = false,
+  refresh = false,
 ): Promise<WeeklyReviewResponse> {
-  return apiFetch<WeeklyReviewResponse>(
-    `/weekly-review?privacy=${privacy ? "true" : "false"}`,
+  const entry = weeklyReviews.get(privacy) ?? { revision: 0 };
+  weeklyReviews.set(privacy, entry);
+  if (entry.pending) return entry.pending;
+  if (entry.data && !refresh) return Promise.resolve(entry.data);
+
+  const revision = entry.revision;
+  const finish = () => {
+    entry.pending = undefined;
+    return weeklyReviews.get(privacy) === entry;
+  };
+  entry.pending = apiFetch<WeeklyReviewResponse>(`/weekly-review?privacy=${privacy}`).then(
+    (data) => {
+      if (!finish()) return data;
+      // A write landed while this read was in flight. Publish the follow-up only.
+      if (entry.revision !== revision) return getWeeklyReview(privacy, true);
+      const changed = entry.data?.id !== data.id;
+      if (changed) {
+        entry.data = data;
+        if (!privacy) notifyWeeklyReview();
+      }
+      return data;
+    },
+    (error: unknown) => {
+      if (finish()) {
+        if (entry.revision !== revision) return getWeeklyReview(privacy, true);
+        if (entry.data === undefined) {
+          entry.data = null;
+          if (!privacy) notifyWeeklyReview();
+        }
+      }
+      throw error;
+    },
   );
+  return entry.pending;
+}
+
+export function revalidateWeeklyReviews() {
+  for (const privacy of weeklyReviews.keys()) {
+    void getWeeklyReview(privacy, true).catch(() => {});
+  }
+}
+
+function invalidateWeeklyReviews() {
+  for (const entry of weeklyReviews.values()) entry.revision++;
+  revalidateWeeklyReviews();
 }
 
 export function getSocialHome(privacy = false): Promise<SocialHomeResponse> {

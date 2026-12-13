@@ -15,10 +15,18 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { WORKSPACE_NAV_ITEMS } from "@/lib/navigation";
-import type { WeeklyReviewResponse } from "@/lib/api";
+import { useAuth } from "@/components/auth/AuthProvider";
+import {
+  getWeeklyReview,
+  getWeeklyReviewSnapshot,
+  revalidateWeeklyReviews,
+  subscribeWeeklyReview,
+} from "@/lib/api";
+import { formatIsoDate, getTodayKolkataIso } from "@/lib/format";
+import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 import { SidebarWeeklySummary } from "@/components/shell/SidebarWeeklySummary";
 
 function NavIcon({ id, active }: { id: string; active: boolean }) {
@@ -40,21 +48,30 @@ function NavIcon({ id, active }: { id: string; active: boolean }) {
   }
 }
 
-export interface AppShellProps {
-  children: ReactNode;
-  dateLabel?: string;
-  onSignOut?: () => void;
-  signingOut?: boolean;
-  weeklySummary?: WeeklyReviewResponse | null;
-}
+export function AppShell({ children }: { children: ReactNode }) {
+  const { signOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const summary = useSyncExternalStore(
+    subscribeWeeklyReview,
+    getWeeklyReviewSnapshot,
+    () => undefined,
+  );
+  const dateLabel = formatIsoDate(summary?.asOfDate ?? getTodayKolkataIso());
 
-export function AppShell({
-  children,
-  dateLabel = "Mon, 7 Dec",
-  onSignOut,
-  signingOut = false,
-  weeklySummary,
-}: AppShellProps) {
+  useEffect(() => {
+    void getWeeklyReview().catch(() => {});
+  }, []);
+  useFocusRevalidation(revalidateWeeklyReviews);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -154,7 +171,7 @@ export function AppShell({
 
           <div className="flex flex-col gap-4">
             <SidebarWeeklySummary
-              initialSummary={weeklySummary}
+              summary={summary}
               tabIndex={sidebarOpen ? 0 : -1}
             />
 
@@ -167,20 +184,18 @@ export function AppShell({
                   Field Notebook
                 </span>
               </div>
-              {onSignOut && (
                 <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  transition={MOTION_TRANSITIONS.stateChange}
-                  onClick={onSignOut}
-                  disabled={signingOut}
-                  tabIndex={sidebarOpen ? 0 : -1}
-                  className="mt-1 inline-flex items-center gap-2 text-[13px] font-medium text-on-surface-variant hover:text-on-surface py-1 rounded text-left"
-                >
-                  <LogOut className="size-4" aria-hidden="true" />
-                  <span>{signingOut ? "Signing out…" : "Sign out"}</span>
-                </motion.button>
-              )}
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                transition={MOTION_TRANSITIONS.stateChange}
+                onClick={handleSignOut}
+                disabled={signingOut}
+                tabIndex={sidebarOpen ? 0 : -1}
+                className="mt-1 inline-flex items-center gap-2 text-[13px] font-medium text-on-surface-variant hover:text-on-surface py-1 rounded text-left"
+              >
+                <LogOut className="size-4" aria-hidden="true" />
+                <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+              </motion.button>
             </div>
           </div>
         </div>
@@ -274,20 +289,18 @@ export function AppShell({
                   height={170}
                   className="w-full h-24 object-contain"
                 />
-                {onSignOut && (
                   <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerOpen(false);
-                      onSignOut();
-                    }}
-                    disabled={signingOut}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-2 text-[14px] font-medium text-on-surface-variant hover:text-on-surface text-left"
-                  >
-                    <LogOut className="size-4" aria-hidden="true" />
-                    <span>{signingOut ? "Signing out…" : "Sign out"}</span>
-                  </button>
-                )}
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    void handleSignOut();
+                  }}
+                  disabled={signingOut}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-2 text-[14px] font-medium text-on-surface-variant hover:text-on-surface text-left"
+                >
+                  <LogOut className="size-4" aria-hidden="true" />
+                  <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+                </button>
               </div>
             </motion.nav>
 

@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   ApiError,
+  clearWeeklyReviews,
   getAuthMe,
   loginWithPassword,
   logoutSession,
@@ -46,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session);
       setStatus("authenticated");
     } catch (err) {
+      clearWeeklyReviews();
       setSession(null);
       if (err instanceof ApiError && err.code === "backend_unavailable") {
         setStatus("backend_unavailable");
@@ -87,12 +89,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await logoutSession();
     } finally {
+      clearWeeklyReviews();
       setSession(null);
       setStatus("unauthenticated");
     }
   }, []);
 
   const markExpired = useCallback(() => {
+    clearWeeklyReviews();
     setSession(null);
     setStatus("expired");
   }, []);

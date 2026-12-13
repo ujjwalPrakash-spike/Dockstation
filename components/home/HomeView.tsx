@@ -16,7 +16,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { AppShell } from "@/components/shell/AppShell";
 import { HagenQuickPanel } from "@/components/hagen/HagenQuickPanel";
 import {
   ApiError,
@@ -50,8 +49,7 @@ interface SectionState<T> {
 const INITIAL_SECTION = { data: null, loading: true, error: null };
 
 export function HomeView() {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [privacy, setPrivacy] = useState(false);
   const [ladderOpen, setLadderOpen] = useState(false);
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
@@ -82,7 +80,7 @@ export function HomeView() {
   );
 
   const fetchAllSections = useCallback(
-    async (options?: { silent?: boolean; privacyFlag?: boolean }) => {
+    async (options?: { silent?: boolean; privacyFlag?: boolean; refresh?: boolean }) => {
       const silent = options?.silent ?? false;
       const priv = options?.privacyFlag ?? privacy;
       const seq = ++requestSeqRef.current;
@@ -98,7 +96,7 @@ export function HomeView() {
 
       const [ceRes, wrRes, socRes] = await Promise.allSettled([
         getCeHome(),
-        getWeeklyReview(priv),
+        getWeeklyReview(priv, options?.refresh),
         getSocialHome(priv),
       ]);
       if (isStale()) return;
@@ -175,17 +173,8 @@ export function HomeView() {
   }, [fetchAllSections, privacy]);
 
   useFocusRevalidation(() => {
-    void fetchAllSections({ silent: true, privacyFlag: privacy });
+    void fetchAllSections({ silent: true, privacyFlag: privacy, refresh: true });
   }, true);
-
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   const currentChapter = ceHome.data?.currentChapter ?? null;
   const levels = ceHome.data?.levels ?? [];
@@ -205,9 +194,6 @@ export function HomeView() {
     extractHttpUrl(currentChapter?.nextAction) ??
     extractHttpUrl(chapterDetail?.sourceReference);
 
-  const dateLabel = weeklyReview.data?.asOfDate
-    ? formatIsoDate(weeklyReview.data.asOfDate)
-    : "Mon, 7 Dec";
 
   const placement = weeklyReview.data?.placement ?? null;
   const usableSlackDays = weeklyReview.data?.overall?.usableSlackDays ?? null;
@@ -216,12 +202,7 @@ export function HomeView() {
     weeklyReview.data?.ce.chapterProgress.firstPassCompleted ?? 0;
 
   return (
-    <AppShell
-      dateLabel={dateLabel}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-      weeklySummary={weeklyReview.data}
-    >
+    <>
       {/* Utility controls row: Privacy toggle & live revalidation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-[12px] text-on-surface-variant">
@@ -254,7 +235,7 @@ export function HomeView() {
           <button
             type="button"
             onClick={() =>
-              void fetchAllSections({ silent: false, privacyFlag: privacy })
+              void fetchAllSections({ silent: false, privacyFlag: privacy, refresh: true })
             }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline-variant text-[12px] font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container/60 transition-colors"
           >
@@ -834,6 +815,6 @@ export function HomeView() {
           </p>
         )}
       </section>
-    </AppShell>
+    </>
   );
 }

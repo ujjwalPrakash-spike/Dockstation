@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { CeLogProgressPanel } from "@/components/ce/CeLogProgressPanel";
+import { CeAddPracticeTarget, CeResourceProgress } from "@/components/ce/CeResourceProgress";
 import { CeRevisionActions } from "@/components/ce/CeRevisionActions";
 import { CeSubnav } from "@/components/ce/CeSubnav";
-import { AppShell } from "@/components/shell/AppShell";
 import {
   ApiError,
   completeCeChapterFirstPass,
@@ -33,14 +33,14 @@ interface CeChapterDetailViewProps {
 }
 
 export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
-  const { signOut, markExpired } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { markExpired } = useAuth();
   const [chapter, setChapter] = useState<CeChapterDetail | null>(null);
   const [compare, setCompare] = useState<PlanCompareResponse | null>(null);
   const [calendarDatesByMilestone, setCalendarDatesByMilestone] = useState<
     Record<string, string>
   >({});
   const [asOfDate, setAsOfDate] = useState(() => getTodayKolkataIso());
+  const requestSequence = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sectionError, setSectionError] = useState<string | null>(null);
@@ -57,6 +57,7 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
 
   const loadDetail = useCallback(
     async (silent = false) => {
+      const sequence = ++requestSequence.current;
       if (!silent) {
         setLoading(true);
         setError(null);
@@ -73,6 +74,7 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
             () => ({ ok: false as const }),
           ),
         ]);
+        if (sequence !== requestSequence.current) return;
         const today =
           wrSettled.ok && wrSettled.value?.asOfDate
             ? wrSettled.value.asOfDate
@@ -87,6 +89,7 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
           (v) => ({ ok: true as const, value: v }),
           () => ({ ok: false as const }),
         );
+        if (sequence !== requestSequence.current) return;
         const map: Record<string, string> = {};
         if (calSettled.ok) {
           for (const day of calSettled.value.days) {
@@ -104,17 +107,16 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
         setSectionError(errs.length > 0 ? errs.join(" ") : null);
         setError(null);
       } catch (err) {
+        if (sequence !== requestSequence.current) return;
         if (err instanceof ApiError && err.code === "unauthorized") {
           markExpired();
           return;
         }
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load CE chapter details.",
-        );
+        const message = err instanceof Error ? err.message : "Unable to load CE chapter details.";
+        if (silent) setSectionError(message);
+        else setError(message);
       } finally {
-        setLoading(false);
+        if (sequence === requestSequence.current) setLoading(false);
       }
     },
     [chapterId, markExpired],
@@ -130,15 +132,6 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
   useFocusRevalidation(() => {
     void loadDetail(true);
   }, true);
-
-  async function handleSignOut() {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   function openNewLog() {
     setEditingSession(null);
@@ -194,11 +187,7 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
       : undefined;
 
   return (
-    <AppShell
-      dateLabel={formatIsoDate(asOfDate)}
-      onSignOut={handleSignOut}
-      signingOut={signingOut}
-    >
+    <>
       <CeSubnav />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -351,101 +340,18 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
             >
               Chapter resources
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {chapter.assignments.map((a) => {
-                const isWholeSet = a.targetCount <= 1;
-                const pct =
-                  a.targetCount > 0
-                    ? Math.min(100, Math.round((a.completedCount / a.targetCount) * 100))
-                    : 0;
-                const radius = 18;
-                const circumference = 2 * Math.PI * radius;
-                const dashOffset = circumference - (pct / 100) * circumference;
-
-                return (
-                  <div
-                    key={a.id}
-                    className="rounded-xl border border-outline-variant bg-surface-container/30 p-4 flex flex-col gap-3 tabular-nums"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex flex-col gap-0.5 min-w-0">
-                        <span className="text-[15px] font-medium text-on-surface">
-                          {a.resourceName}
-                        </span>
-                        <span className="text-[12px] text-on-surface-variant">
-                          {isWholeSet
-                            ? a.completedCount > 0
-                              ? "Completed"
-                              : "Not started"
-                            : `${a.completedCount}/${a.targetCount} completed`}
-                        </span>
-                      </div>
-
-                      {/* Circular Progress Ring */}
-                      <div
-                        className="relative size-12 shrink-0 flex items-center justify-center"
-                        role="progressbar"
-                        aria-label={`${a.resourceName} progress`}
-                        aria-valuenow={a.completedCount}
-                        aria-valuemin={0}
-                        aria-valuemax={Math.max(1, a.targetCount)}
-                      >
-                        <svg
-                          className="size-12 -rotate-90"
-                          viewBox="0 0 44 44"
-                          aria-hidden="true"
-                        >
-                          <circle
-                            cx="22"
-                            cy="22"
-                            r={radius}
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="4"
-                            className="text-surface-container"
-                          />
-                          <circle
-                            cx="22"
-                            cy="22"
-                            r={radius}
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="4"
-                            strokeLinecap="round"
-                            strokeDasharray={circumference}
-                            strokeDashoffset={dashOffset}
-                            className="text-primary transition-[stroke-dashoffset] duration-300"
-                          />
-                        </svg>
-                        <span className="absolute text-[10px] font-medium text-on-surface">
-                          {pct}%
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant">
-                      <span>
-                        {a.bookmark
-                          ? `Bookmark: ${a.bookmark}`
-                          : "No bookmark saved"}
-                        {!isWholeSet && a.nextSequentialItem
-                          ? ` · Next ${a.nextSequentialItem}`
-                          : ""}
-                      </span>
-                    </div>
-                    {a.itemRange && (
-                      <p className="text-[12px] text-on-surface-variant">
-                        {a.itemRange}
-                      </p>
-                    )}
-                    {a.flaggedItems.length > 0 && (
-                      <div className="text-[12px] text-on-surface-variant">
-                        Retry flags: {a.flaggedItems.join(", ")}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+            <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+              {chapter.assignments.map((resource) => (
+                <CeResourceProgress key={resource.id} resource={resource}
+                  onUpdated={() => void loadDetail(true)} onUnauthorized={markExpired} />
+              ))}
             </div>
+            {!chapter.assignments.some((resource) =>
+              resource.passNumber === chapter.currentPass && ["workbook", "pyq"].includes(resource.kind)
+            ) && (
+              <CeAddPracticeTarget chapterId={chapter.id} passNumber={chapter.currentPass}
+                onUpdated={() => void loadDetail(true)} onUnauthorized={markExpired} />
+            )}
 
             {/* First-Pass Completion Action */}
             {!chapter.firstPassCompletedOn && (
@@ -569,6 +475,7 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
                       </p>
                     )}
                     <div className="flex flex-wrap gap-3 text-[12px] text-on-surface-variant tabular-nums">
+                      {!!s.revisionCount && <span>Revision practice: +{s.revisionCount}</span>}
                       {s.items.map((item) => {
                         const assign = chapter.assignments.find(
                           (a) => a.id === item.assignmentId,
@@ -576,9 +483,7 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
                         return (
                           <span key={item.id}>
                             {assign?.resourceName ?? "Assignment"}:{" "}
-                            {item.inputMode === "delta"
-                              ? `+${item.quantityDelta}`
-                              : `total ${item.quantityDelta}`}
+                            +{item.quantityDelta}
                             {item.bookmark ? ` (${item.bookmark})` : ""}
                           </span>
                         );
@@ -594,9 +499,8 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
             open={panelOpen}
             chapterId={chapter.id}
             chapterTitle={chapter.title}
-            assignments={chapter.assignments}
-            defaultDate={asOfDate}
-            defaultConfidence={chapter.manualConfidence}
+            assignments={editingSession ? chapter.assignments : chapter.assignments.filter((assignment) => assignment.passNumber === chapter.currentPass)}
+            revisionTotal={chapter.sessions.reduce((total, session) => total + (session.revisionCount ?? 0), 0)}
             editingSession={editingSession}
             onClose={() => setPanelOpen(false)}
             onSaved={handleSaved}
@@ -605,6 +509,6 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
           />
         </>
       ) : null}
-    </AppShell>
+    </>
   );
 }
