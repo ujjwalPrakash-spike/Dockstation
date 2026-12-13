@@ -1,3 +1,4 @@
+import "./hagen.css";
 import { Suspense } from "react";
 import { HagenBriefingView } from "@/components/hagen/HagenBriefingView";
 

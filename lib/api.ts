@@ -330,12 +330,34 @@ export interface HagenOptionSummary {
 
 export interface HagenProposalDetail {
   id: string;
-  runId: string;
+  runId?: string;
+  sourceRunId?: string;
   status: string;
+  appliedPlanVersionId?: string | null;
   factRevision?: string;
   selectedOptionId?: string | null;
   summary?: string | null;
   options: HagenOptionSummary[];
+}
+
+export interface HagenReceipt {
+  operation: string;
+  validation: string;
+  transaction: string;
+  affectedRecords: Array<{
+    table: string;
+    id: string;
+    previous?: Record<string, unknown> | null;
+    updated?: Record<string, unknown>;
+  }>;
+}
+
+export interface HagenConversationEntry {
+  rootId: string;
+  runId: string;
+  title: string;
+  updatedAt: string;
+  status: string;
 }
 
 export interface HagenRunRecord {
@@ -360,10 +382,25 @@ export interface HagenRunRecord {
   errorCategory: string | null;
   sanitizedError: string | null;
   model: string | null;
+  tokenUsage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | null;
+  activity?: Array<{ tool: string; status: string }>;
+  forecasts?: Array<{
+    label?: string;
+    target?: string | null;
+    newFinish?: string | null;
+    daysGained?: number;
+    remainingBufferDays?: number | null;
+    bufferDaysConsumed?: number;
+    feasible?: boolean;
+    conflicts: string[];
+    movedMilestones: Array<{ code: string; fromDue: string; toDue: string }>;
+  }>;
   validatedOutput: {
     summary?: string;
     recommendation?: string;
-    receipts?: Array<{ operation: string; validation: string; transaction: string; affectedRecords: unknown[] }>;
+    receipts?: HagenReceipt[];
+    approvalReceipt?: HagenReceipt;
+    outcome?: string;
     alreadyFree?: boolean;
     needsClarification?: boolean;
     clarificationQuestion?: string;
@@ -585,6 +622,17 @@ export function getHagenRun(runId: string, signal?: AbortSignal): Promise<HagenR
   return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}`, { signal });
 }
 
+export function getHagenConversation(runId: string, signal?: AbortSignal) {
+  return apiFetch<{ turns: HagenRunStatusResponse[] }>(`/hagen/conversations/${encodeURIComponent(runId)}`, { signal });
+}
+
+export function listHagenConversations(offset: number, signal?: AbortSignal) {
+  return apiFetch<{ conversations: HagenConversationEntry[]; nextOffset: number | null }>(
+    `/hagen/conversations?offset=${offset}`,
+    { signal },
+  );
+}
+
 export function cancelHagenRun(runId: string): Promise<HagenRunStatusResponse> {
   return apiFetch<HagenRunStatusResponse>(`/hagen/runs/${runId}/cancel`, {
     method: "POST",
@@ -658,8 +706,8 @@ export function subscribeWeeklyReview(listener: () => void) {
   return () => { weeklyReviewListeners.delete(listener); };
 }
 
-export function getWeeklyReviewSnapshot() {
-  return weeklyReviews.get(false)?.data;
+export function getWeeklyReviewSnapshot(privacy = false) {
+  return weeklyReviews.get(privacy)?.data;
 }
 
 function notifyWeeklyReview() {
@@ -694,7 +742,7 @@ export function getWeeklyReview(
       const changed = entry.data?.id !== data.id;
       if (changed) {
         entry.data = data;
-        if (!privacy) notifyWeeklyReview();
+        notifyWeeklyReview();
       }
       return data;
     },
@@ -703,7 +751,7 @@ export function getWeeklyReview(
         if (entry.revision !== revision) return getWeeklyReview(privacy, true);
         if (entry.data === undefined) {
           entry.data = null;
-          if (!privacy) notifyWeeklyReview();
+          notifyWeeklyReview();
         }
       }
       throw error;

@@ -1,778 +1,967 @@
 "use client";
 
 import {
+  ArrowDown,
+  ArrowUp,
   Eye,
   EyeOff,
-  Loader2,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Send,
-  XCircle,
+  History,
+  Info,
+  PanelRight,
+  Plus,
+  Sparkles,
+  Square,
+  X,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { HagenPlanReview } from "@/components/hagen/HagenPlanReview";
 import {
   ApiError,
-  approveHagenProposal,
   cancelHagenRun,
   createHagenRun,
-  getWeeklyReview,
+  getHagenConversation,
+  getHagenProposal,
+  getHagenRun,
+  listHagenConversations,
   resumeHagenRun,
   undoHagenRun,
-  type WeeklyReviewResponse,
+  type HagenConversationEntry,
+  type HagenProposalDetail,
+  type HagenRunStatusResponse,
 } from "@/lib/api";
-import { formatIsoDate } from "@/lib/format";
-import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
+import { HagenIntelligence } from "./HagenIntelligence";
+import {
+  HagenConversationTurn,
+  hagenStatus,
+  isHagenActive,
+} from "./HagenConversationTurn";
+import { HAGEN_STORAGE_KEY } from "./useHagenRun";
 
-import { HAGEN_STORAGE_KEY, TERMINAL_STATUSES, useHagenRun } from "./useHagenRun";
+const suggestions = [
+  "How am I doing across my three goals?",
+  "Can I finish my CE syllabus a week earlier?",
+  "I completed three Engineering Mechanics lectures today.",
+  "What should I prioritise this week?",
+  "Can I keep Friday free?",
+  "Where am I falling behind?",
+];
+const draftKey = (root: string | null) =>
+  `dockstation.hagen.draft.${root ?? "new"}`;
+const scrollKey = (root: string) => `dockstation.hagen.scroll.${root}`;
+type Turn = HagenRunStatusResponse;
 
-function verdictBadge(verdict: string): string {
-  return verdict.replace(/_/g, " ");
+function HagenDrawer({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={title}
+      data-workspace-drawer
+      className="hagen-drawer"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-full min-h-0 flex-col">
+        <header className="flex shrink-0 items-center justify-between border-b border-outline-variant/70 px-4 py-3">
+          <h2 className="font-display text-[23px]">{title}</h2>
+          <button
+            type="button"
+            className="hagen-control"
+            aria-label={`Close ${title.toLowerCase()}`}
+            onClick={onClose}
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </header>
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          data-lenis-prevent
+        >
+          {children}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function ConversationHistory({
+  onOpen,
+  onNew,
+  onUnauthorized,
+}: {
+  onOpen: (id: string) => void;
+  onNew: () => void;
+  onUnauthorized: () => void;
+}) {
+  const [items, setItems] = useState<HagenConversationEntry[]>([]);
+  const [next, setNext] = useState<number | null>(0);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const request = useRef<AbortController | null>(null);
+  const load = useCallback(
+    async (offset: number) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setStatus("loading");
+      try {
+        const result = await listHagenConversations(offset, controller.signal);
+        if (controller.signal.aborted) return;
+        setItems((previous) =>
+          offset
+            ? [
+                ...previous,
+                ...result.conversations.filter(
+                  (item) =>
+                    !previous.some((entry) => entry.runId === item.runId),
+                ),
+              ]
+            : result.conversations,
+        );
+        setNext(result.nextOffset);
+        setStatus("ready");
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 401) onUnauthorized();
+        else setStatus("error");
+      }
+    },
+    [onUnauthorized],
+  );
+
+  useEffect(() => {
+    const start = window.setTimeout(() => void load(0), 0);
+    return () => {
+      clearTimeout(start);
+      request.current?.abort();
+    };
+  }, [load]);
+
+  return (
+    <div className="space-y-4 p-4">
+      <button
+        type="button"
+        className="hagen-control hagen-primary"
+        onClick={onNew}
+      >
+        <Plus size={15} aria-hidden />
+        New conversation
+      </button>
+      <ul className="divide-y divide-outline-variant/50">
+        {items.map((item) => (
+          <li key={item.runId}>
+            <button
+              type="button"
+              className="w-full rounded-md px-2 py-3 text-left hover:bg-surface-container/65"
+              onClick={() => onOpen(item.runId)}
+            >
+              <span className="block break-words text-sm font-medium">
+                {item.title || "Conversation"}
+              </span>
+              <time
+                className="mt-1 block text-xs text-on-surface-variant"
+                dateTime={item.updatedAt}
+              >
+                {new Date(item.updatedAt).toLocaleDateString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  timeZone: "Asia/Kolkata",
+                })}
+              </time>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {status === "loading" && (
+        <p role="status" className="text-xs text-on-surface-variant">
+          Loading conversations…
+        </p>
+      )}
+      {status === "ready" && !items.length && (
+        <p className="text-sm text-on-surface-variant">
+          Your conversations will appear here.
+        </p>
+      )}
+      {status === "error" && (
+        <button
+          type="button"
+          className="hagen-control"
+          onClick={() => void load(next ?? 0)}
+        >
+          Retry loading history
+        </button>
+      )}
+      {status === "ready" && next !== null && (
+        <button
+          type="button"
+          className="hagen-control"
+          onClick={() => void load(next)}
+        >
+          Load older conversations
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function HagenBriefingView() {
   const { markExpired } = useAuth();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const urlRunId = searchParams.get("runId");
-
+  const query = useSearchParams();
+  const queryRunId = query.get("runId");
+  const newConversation = query.has("new");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [text, setText] = useState("");
+  const [opening, setOpening] = useState(true);
+  const [openFailed, setOpenFailed] = useState(false);
+  const [linkedProposal, setLinkedProposal] =
+    useState<HagenProposalDetail | null>(null);
+  const [sending, setSending] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [pollError, setPollError] = useState("");
   const [privacy, setPrivacy] = useState(false);
-  const [review, setReview] = useState<WeeklyReviewResponse | null>(null);
-  const [loadingReview, setLoadingReview] = useState(true);
-  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [intelligence, setIntelligence] = useState(true);
+  const [drawer, setDrawer] = useState<"history" | "intelligence" | null>(null);
+  const [jumpVisible, setJumpVisible] = useState(false);
+  const workspace = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const root = useRef<string | null>(null);
+  const selected = useRef<string | null | undefined>(undefined);
+  const generation = useRef(0);
+  const openingRequest = useRef<AbortController | null>(null);
+  const request = useRef<{
+    text: string;
+    parent: string | null;
+    key: string;
+  } | null>(null);
+  const submitting = useRef(false);
+  const acting = useRef(false);
+  const nearBottom = useRef(true);
+  const scrollRestore = useRef<number | null>(null);
+  const mounted = useRef(true);
+  const pendingRead = useRef(new Map<string, Promise<Turn>>());
+  const actionVersion = useRef(0);
 
-  const [promptText, setPromptText] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [undoing, setUndoing] = useState(false);
-  const [approvingSelection, setApprovingSelection] = useState(false);
-  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
-  const selectionKeyRef = useRef<string | null>(null);
-  const { activeRunId, runState, accept, refresh: fetchRunById, epoch, reset } = useHagenRun(
-    () => urlRunId ?? (typeof window === "undefined" ? null : window.localStorage.getItem(HAGEN_STORAGE_KEY)),
-    markExpired,
-    (message) => setSubmitError(message || null),
-  );
-  const clientRequestIdRef = useRef({ text: "", parent: undefined as string | undefined, key: crypto.randomUUID() });
-  const submittingRef = useRef(false);
-  const requestSeqRef = useRef(0);
-  const privacyRef = useRef(privacy);
+  const latest = turns.at(-1)?.run;
+  const tipId = latest?.id;
+  const waiting = isHagenActive(latest);
+  const preview = latest?.validatedOutput?.selectedOptionPreview ?? undefined;
+  const linkedId =
+    preview &&
+    !turns.some((turn) =>
+      turn.proposals.some((proposal) => proposal.id === preview.proposalId),
+    )
+      ? preview.proposalId
+      : undefined;
+
   useEffect(() => {
-    privacyRef.current = privacy;
-  }, [privacy]);
-
-  const loadWeeklyReview = useCallback(
-    async (options?: { silent?: boolean; privacyFlag?: boolean; refresh?: boolean }) => {
-      const silent = options?.silent ?? false;
-      const priv = options?.privacyFlag ?? privacy;
-      const seq = ++requestSeqRef.current;
-      const isStale = () =>
-        seq !== requestSeqRef.current || priv !== privacyRef.current;
-
-      if (!silent) {
-        setLoadingReview(true);
-        setReviewError(null);
-      }
-      try {
-        const res = await getWeeklyReview(priv, options?.refresh);
-        if (isStale()) return;
-        setReview(res);
-        setReviewError(null);
-      } catch (err) {
-        if (isStale()) return;
-        if (err instanceof ApiError && err.code === "unauthorized") {
+    if (!linkedId) return;
+    let current = true;
+    void getHagenProposal(linkedId).then(
+      (proposal) => {
+        if (current) setLinkedProposal(proposal);
+      },
+      (err: unknown) => {
+        if (current && err instanceof ApiError && err.status === 401)
           markExpired();
-          return;
-        }
-        setReviewError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load Weekly Review.",
-        );
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [linkedId, markExpired]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      openingRequest.current?.abort();
+    };
+  }, []);
+
+  const loadConversation = useCallback(
+    async (id: string | null) => {
+      if (selected.current === id) return;
+      const version = ++generation.current;
+      selected.current = id;
+      openingRequest.current?.abort();
+      setError("");
+      setPollError("");
+      setOpening(!!id);
+      setOpenFailed(false);
+      setJumpVisible(false);
+      if (!id) {
+        localStorage.removeItem(HAGEN_STORAGE_KEY);
+        root.current = null;
+        nearBottom.current = true;
+        scrollRestore.current = null;
+        setTurns([]);
+        setText(sessionStorage.getItem(draftKey(null)) ?? "");
+        return;
+      }
+      const controller = new AbortController();
+      openingRequest.current = controller;
+      try {
+        const response = await getHagenConversation(id, controller.signal);
+        if (controller.signal.aborted || version !== generation.current) return;
+        localStorage.setItem(HAGEN_STORAGE_KEY, id);
+        root.current = response.turns[0]?.run.id ?? id;
+        const previousScroll = sessionStorage.getItem(scrollKey(root.current));
+        scrollRestore.current =
+          previousScroll === null ? null : Number(previousScroll);
+        nearBottom.current = previousScroll === null;
+        setTurns(response.turns);
+        setText(sessionStorage.getItem(draftKey(root.current)) ?? "");
+      } catch (err) {
+        if (controller.signal.aborted || version !== generation.current) return;
+        selected.current = undefined;
+        setOpenFailed(true);
+        if (err instanceof ApiError && err.status === 401) markExpired();
+        else
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not open this conversation.",
+          );
       } finally {
-        if (!isStale()) {
-          setLoadingReview(false);
-        }
+        if (!controller.signal.aborted && version === generation.current)
+          setOpening(false);
       }
     },
-    [markExpired, privacy],
+    [markExpired],
   );
 
   useEffect(() => {
-    const id = setTimeout(() => {
-      void loadWeeklyReview({ silent: false, privacyFlag: privacy });
+    const start = window.setTimeout(() => {
+      void loadConversation(
+        newConversation
+          ? null
+          : (queryRunId ?? localStorage.getItem(HAGEN_STORAGE_KEY)),
+      );
     }, 0);
-    return () => clearTimeout(id);
-  }, [loadWeeklyReview, privacy]);
+    return () => clearTimeout(start);
+  }, [newConversation, queryRunId, loadConversation]);
 
-  useFocusRevalidation(() => {
-    void loadWeeklyReview({ silent: true, privacyFlag: privacy, refresh: true });
-  }, true);
+  useLayoutEffect(() => {
+    const element = workspace.current;
+    if (!element) return;
+    const viewport = window.visualViewport;
+    const fit = () =>
+      element.style.setProperty(
+        "--hagen-height",
+        `${Math.max(240, (viewport?.height ?? window.innerHeight) + (viewport?.offsetTop ?? 0) - element.getBoundingClientRect().top)}px`,
+      );
+    fit();
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, []);
 
-  function showRun(runId: string) {
-    router.replace(`/hagen?runId=${encodeURIComponent(runId)}`, {
-      scroll: false,
+  useLayoutEffect(() => {
+    const element = textarea.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 145)}px`;
+  }, [text]);
+
+  useLayoutEffect(() => {
+    const element = transcript.current;
+    if (!element || opening) return;
+    if (scrollRestore.current !== null) {
+      element.scrollTop = scrollRestore.current;
+      scrollRestore.current = null;
+    } else if (nearBottom.current) element.scrollTop = element.scrollHeight;
+  }, [turns, opening]);
+
+  const refresh = useCallback(async (id: string) => {
+    const version = generation.current;
+    const observedAction = actionVersion.current;
+    let pending = pendingRead.current.get(id);
+    if (!pending) {
+      const reads = pendingRead.current;
+      const started = getHagenRun(id).finally(() => {
+        if (reads.get(id) === started) reads.delete(id);
+      });
+      pending = started;
+      reads.set(id, started);
+    }
+    const next = await pending;
+    if (
+      !mounted.current ||
+      generation.current !== version ||
+      actionVersion.current !== observedAction
+    )
+      return next;
+    setTurns((current) => {
+      const index = current.findIndex((turn) => turn.run.id === id);
+      if (
+        index < 0 ||
+        Date.parse(current[index].run.updatedAt) >
+          Date.parse(next.run.updatedAt) ||
+        JSON.stringify(current[index]) === JSON.stringify(next)
+      )
+        return current;
+      return current.map((turn, at) => (at === index ? next : turn));
     });
-  }
+    return next;
+  }, []);
 
-  async function submitRunRequest(text: string, parentRunId?: string) {
-    const trimmed = text.trim();
-    if (!trimmed || submittingRef.current) return;
-    submittingRef.current = true;
-    const started = epoch();
-    if (clientRequestIdRef.current.text !== trimmed || clientRequestIdRef.current.parent !== parentRunId) {
-      clientRequestIdRef.current = { text: trimmed, parent: parentRunId, key: crypto.randomUUID() };
-    }
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      const res = await createHagenRun({
-        trigger: "free_text",
-        originalRequest: trimmed,
-        parentRunId,
-        clientRequestId: clientRequestIdRef.current.key,
-      });
-      clientRequestIdRef.current = { text: "", parent: undefined, key: crypto.randomUUID() };
-      if (accept(res, started)) showRun(res.run.id);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        markExpired();
-        return;
+  useEffect(() => {
+    if (!tipId || !waiting || opening) return;
+    let stopped = false;
+    let timer: number;
+    async function poll(id: string) {
+      try {
+        const turn = await refresh(id);
+        if (stopped) return;
+        setPollError("");
+        if (!isHagenActive(turn.run)) return;
+        const retry =
+          turn.run.status === "retry_wait" && turn.run.nextRetryAt
+            ? Date.parse(turn.run.nextRetryAt) - Date.now() + 150
+            : 1500;
+        timer = window.setTimeout(
+          () => void poll(id),
+          Math.max(1200, Math.min(30_000, retry)),
+        );
+      } catch (err) {
+        if (stopped) return;
+        if (err instanceof ApiError && err.status === 401) markExpired();
+        else {
+          setPollError("Run status is temporarily unavailable. Reconnecting…");
+          timer = window.setTimeout(() => void poll(id), 3000);
+        }
       }
-      if (epoch() !== started) return;
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : "Unable to submit request. Retry keeps your request safe.",
-      );
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
     }
+    timer = window.setTimeout(() => void poll(tipId), 500);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [tipId, waiting, opening, refresh, markExpired]);
+
+  const refreshTurn = useCallback(
+    async (id: string) => {
+      if (
+        linkedProposal?.id &&
+        (linkedProposal.sourceRunId ?? linkedProposal.runId) === id
+      ) {
+        setLinkedProposal(await getHagenProposal(linkedProposal.id));
+      } else await refresh(id);
+    },
+    [linkedProposal, refresh],
+  );
+
+  const writeDraft = useCallback((value: string) => {
+    setText(value);
+    sessionStorage.setItem(draftKey(root.current), value);
+  }, []);
+  const populate = useCallback(
+    (value: string) => {
+      writeDraft(value);
+      textarea.current?.focus();
+    },
+    [writeDraft],
+  );
+
+  function show(id: string | null) {
+    if (id) localStorage.setItem(HAGEN_STORAGE_KEY, id);
+    else localStorage.removeItem(HAGEN_STORAGE_KEY);
+    window.history.replaceState(
+      null,
+      "",
+      id ? `/hagen?runId=${encodeURIComponent(id)}` : "/hagen?new=1",
+    );
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const parentId = runState?.run.id ?? activeRunId ?? undefined;
-    setSelectionNotice(null);
-    selectionKeyRef.current = null;
-    await submitRunRequest(promptText, parentId);
+  function switchTo(id: string | null) {
+    if (submitting.current || acting.current) return;
+    setDrawer(null);
+    show(id);
+    void loadConversation(id);
   }
 
-  function handleNewTopic() {
-    reset();
-    setSubmitError(null);
-    setSelectionNotice(null);
-    selectionKeyRef.current = null;
-    router.replace("/hagen", { scroll: false });
-  }
+  const report = useCallback(
+    (problem: unknown) => {
+      if (problem instanceof ApiError && problem.status === 401) markExpired();
+      else
+        setError(
+          problem instanceof Error
+            ? problem.message
+            : "Hagen could not complete that action.",
+        );
+    },
+    [markExpired],
+  );
 
-  async function handleUndoCompletion() {
-    if (!run?.id || undoing) return;
-    const started = epoch();
-    setUndoing(true);
-    setSubmitError(null);
-    try {
-      const res = await undoHagenRun(run.id);
-      if (!accept(res, started)) return;
-      await loadWeeklyReview({ silent: true, privacyFlag: privacy });
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        markExpired();
+  const send = useCallback(
+    async (value: string) => {
+      const prompt = value.trim();
+      if (
+        !prompt ||
+        submitting.current ||
+        acting.current ||
+        waiting ||
+        opening ||
+        openFailed ||
+        prompt.length > 6000
+      )
         return;
+      const version = generation.current;
+      const parent = tipId ?? null;
+      const storage = draftKey(root.current);
+      if (
+        !request.current ||
+        request.current.text !== prompt ||
+        request.current.parent !== parent
+      )
+        request.current = { text: prompt, parent, key: crypto.randomUUID() };
+      submitting.current = true;
+      setSending(true);
+      setError("");
+      try {
+        const response = await createHagenRun({
+          originalRequest: prompt,
+          trigger: parent ? "follow_up" : "free_text",
+          parentRunId: parent ?? undefined,
+          clientRequestId: request.current.key,
+        });
+        if (generation.current !== version) return;
+        const laterDraft = sessionStorage.getItem(storage);
+        const keep =
+          laterDraft != null && laterDraft.trim() !== prompt ? laterDraft : "";
+        sessionStorage.removeItem(storage);
+        root.current ??= response.run.id;
+        sessionStorage.setItem(draftKey(root.current), keep);
+        if (!mounted.current) {
+          localStorage.setItem(HAGEN_STORAGE_KEY, response.run.id);
+          return;
+        }
+        nearBottom.current = true;
+        setJumpVisible(false);
+        selected.current = response.run.id;
+        setTurns((previous) => [
+          ...previous.filter((entry) => entry.run.id !== response.run.id),
+          response,
+        ]);
+        setText(keep);
+        request.current = null;
+        show(response.run.id);
+      } catch (err) {
+        if (mounted.current && generation.current === version) report(err);
+      } finally {
+        submitting.current = false;
+        if (mounted.current) setSending(false);
       }
-      setSubmitError(
-        err instanceof Error ? err.message : "Unable to undo the study update.",
-      );
-    } finally {
-      setUndoing(false);
-    }
-  }
+    },
+    [opening, openFailed, report, tipId, waiting],
+  );
 
-  async function handleApproveSelectedPreview() {
-    const preview = validated?.selectedOptionPreview;
-    if (!preview || approvingSelection) return;
-    const started = epoch();
-    if (!selectionKeyRef.current) {
-      selectionKeyRef.current = `${preview.proposalId}:${preview.optionId}:${crypto.randomUUID()}`;
-    }
-    setApprovingSelection(true);
-    setSubmitError(null);
-    setSelectionNotice(null);
-    try {
-      await approveHagenProposal(preview.proposalId, {
-        optionId: preview.optionId,
-        idempotencyKey: selectionKeyRef.current,
-        approvalReason: preview.label,
-      });
-      if (epoch() !== started) return;
-      setSelectionNotice(
-        `Approved: ${preview.label}. Calendar and Weekly Review refreshed.`,
-      );
-      await loadWeeklyReview({ silent: true, privacyFlag: privacy });
-      if (activeRunId) await fetchRunById(activeRunId);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        markExpired();
-        return;
+  const perform = useCallback(
+    async (id: string, action: (id: string) => Promise<Turn>) => {
+      if (acting.current || submitting.current) return;
+      acting.current = true;
+      const version = generation.current;
+      setActionBusy(true);
+      setError("");
+      try {
+        const turn = await action(id);
+        actionVersion.current++;
+        pendingRead.current.delete(id);
+        if (mounted.current && version === generation.current) {
+          setTurns((previous) =>
+            previous.map((item) => (item.run.id === id ? turn : item)),
+          );
+          setPollError("");
+        }
+      } catch (err) {
+        if (mounted.current && version === generation.current) report(err);
+      } finally {
+        acting.current = false;
+        if (mounted.current) setActionBusy(false);
       }
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : "Unable to apply selected proposal option.",
-      );
-    } finally {
-      setApprovingSelection(false);
-    }
-  }
+    },
+    [report],
+  );
+  const undo = useCallback(
+    (id: string) => void perform(id, undoHagenRun),
+    [perform],
+  );
 
-  async function handleCancelRun() {
-    if (!activeRunId) return;
-    const started = epoch();
-    try {
-      const res = await cancelHagenRun(activeRunId);
-      accept(res, started);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        markExpired();
-        return;
-      }
-      setSubmitError(
-        err instanceof Error ? err.message : "Unable to cancel run.",
-      );
-    }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send(text);
   }
-
-  async function handleResumeRun() {
-    if (!activeRunId) return;
-    const started = epoch();
-    try {
-      const res = await resumeHagenRun(activeRunId);
-      if (accept(res, started)) showRun(res.run.id);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized") {
-        markExpired();
-        return;
-      }
-      setSubmitError(
-        err instanceof Error ? err.message : "Unable to resume run.",
-      );
-    }
-  }
-
-  const run = runState?.run ?? null;
-  const proposal = runState?.proposals?.[0] ?? null;
-  const validated = run?.validatedOutput ?? null;
 
   return (
-    <>
-      {/* Header & Controls */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center pb-6 border-b border-outline-variant">
-        <div className="lg:col-span-8 flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-[12px] text-on-surface-variant">
-            <span>Weekly Briefing &amp; Ask Hagen</span>
-            {review && (
-              <>
-                <span>
-                  · Calculated {new Date(review.calculatedAt).toLocaleString()}
-                </span>
-                <span>
-                  · {review.cached ? "Cached briefing" : "Fresh calculation"}
-                </span>
-                {review.proseStatus === "deterministic_only" && (
-                  <span>· Deterministic facts active</span>
-                )}
-              </>
-            )}
+    <div ref={workspace} className="hagen-workspace" data-lenis-prevent>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline-variant/75 px-3 py-2.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-container text-primary">
+              <Sparkles size={18} aria-hidden />
+            </span>
+            <div>
+              <h1 className="font-display text-[23px] leading-none">Hagen</h1>
+              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-on-surface-variant">
+                <span
+                  className={`size-1.5 rounded-full ${waiting ? "bg-warning" : "bg-primary"}`}
+                />
+                {opening ? "Opening conversation" : hagenStatus(latest)}
+              </p>
+            </div>
           </div>
-          <h1 className="font-display text-[36px] leading-[1.08] lg:text-[46px] text-on-surface">
-            How am I doing across my three goals?
-          </h1>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex items-center gap-1 sm:gap-1.5">
             <button
               type="button"
+              className="hagen-control"
+              aria-label="New conversation"
+              title="New conversation"
+              disabled={sending || actionBusy}
+              onClick={() => switchTo(null)}
+            >
+              <Plus size={16} aria-hidden />
+              <span className="hidden sm:inline">New</span>
+            </button>
+            <button
+              type="button"
+              className="hagen-control"
+              aria-label="Conversation history"
+              title="Conversation history"
+              disabled={sending || actionBusy}
+              onClick={() => setDrawer("history")}
+            >
+              <History size={16} aria-hidden />
+              <span className="hidden xl:inline">History</span>
+            </button>
+            <button
+              type="button"
+              className="hagen-control"
+              aria-label="Briefing privacy"
               aria-pressed={privacy}
-              onClick={() => setPrivacy((p) => !p)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border text-[12px] font-medium ${
-                privacy
-                  ? "bg-surface-container border-primary text-on-surface"
-                  : "border-outline-variant text-on-surface-variant"
-              }`}
+              title="Hide identifying details in the weekly briefing"
+              onClick={() => setPrivacy((value) => !value)}
             >
               {privacy ? (
-                <EyeOff className="size-3.5" aria-hidden="true" />
+                <EyeOff size={16} aria-hidden />
               ) : (
-                <Eye className="size-3.5" aria-hidden="true" />
+                <Eye size={16} aria-hidden />
               )}
-              <span>{privacy ? "Privacy on" : "Privacy off"}</span>
+              <span className="hidden xl:inline">Privacy</span>
             </button>
             <button
               type="button"
-              onClick={() =>
-                void loadWeeklyReview({ silent: false, privacyFlag: privacy, refresh: true })
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline-variant text-[12px] font-medium text-on-surface-variant hover:text-on-surface"
+              className="hagen-control hagen-briefing-desktop"
+              aria-expanded={intelligence}
+              aria-controls="hagen-intelligence"
+              aria-label="Toggle weekly intelligence"
+              title="Weekly intelligence"
+              onClick={() => setIntelligence((value) => !value)}
             >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              <span>Refresh briefing</span>
+              <PanelRight size={16} aria-hidden />
             </button>
-          </div>
-        </div>
-
-        <div className="hidden lg:flex lg:col-span-4 justify-end">
-          <Image
-            src="/art/planners-desk.svg"
-            alt="Engraved planner desk with weekly diary and compass"
-            width={320}
-            height={190}
-            priority
-            className="w-full max-w-[260px] h-auto"
-          />
-        </div>
-      </section>
-
-      {/* THREE GOAL VERDICTS + WEEKLY REVIEW FACTS */}
-      {(loadingReview || (review && !reviewError)) && review?.privacy !== privacy ? (
-        <p className="py-4 text-[14px] text-on-surface-variant">
-          Loading Weekly Review...
-        </p>
-      ) : reviewError && review?.privacy !== privacy ? (
-        <div className="rounded border border-outline-variant bg-surface-container p-4 flex items-center justify-between gap-4">
-          <p className="text-[13px] text-on-surface">{reviewError}</p>
-          <button
-            type="button"
-            onClick={() =>
-              void loadWeeklyReview({ silent: false, privacyFlag: privacy, refresh: true })
-            }
-            className="px-3 py-1.5 rounded border border-outline-variant bg-surface text-[12px] font-medium"
-          >
-            Retry
-          </button>
-        </div>
-      ) : review?.privacy === privacy ? (
-        <section
-          aria-label="Weekly Review verdicts"
-          className="flex flex-col gap-4 pb-6 border-b border-outline-variant"
-        >
-          <div className="divide-y divide-outline-variant border-t border-b border-outline-variant">
-            {/* CE Verdict */}
-            <div className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
-              <div className="md:col-span-4 flex items-center gap-2">
-                <Link
-                  href="/ce"
-                  className="font-display text-[22px] text-on-surface hover:underline"
-                >
-                  CE Prep
-                </Link>
-                <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-medium text-on-surface capitalize">
-                  {verdictBadge(review.ce.verdict)}
-                </span>
-              </div>
-              <div className="md:col-span-5 text-[13px] text-on-surface tabular-nums">
-                {review.ce.chapterProgress.firstPassCompleted}/
-                {review.ce.chapterProgress.totalChapters} chapters first pass ·
-                Syllabus forecast{" "}
-                {formatIsoDate(review.ce.forecastSyllabusFinish)}
-              </div>
-              <div className="md:col-span-3 md:text-right text-[12px] text-on-surface-variant tabular-nums">
-                Protected target {formatIsoDate(review.ce.protectedTargetDate)} ·{" "}
-                {review.ce.revisionRunwayDays ?? 0}d runway
-              </div>
-            </div>
-
-            {/* Placement Verdict */}
-            <div className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
-              <div className="md:col-span-4 flex items-center gap-2">
-                <Link
-                  href="/placement"
-                  className="font-display text-[22px] text-on-surface hover:underline"
-                >
-                  Placement Prep
-                </Link>
-                <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-medium text-on-surface capitalize">
-                  {verdictBadge(review.placement.verdict)}
-                </span>
-              </div>
-              <div className="md:col-span-5 text-[13px] text-on-surface tabular-nums">
-                {review.placement.uniqueSolvedCount}/
-                {review.placement.totalProblems} unique solves ·{" "}
-                {review.placement.recentPacePerWeek}/wk vs{" "}
-                {review.placement.requiredPacePerWeek}/wk needed
-              </div>
-              <div className="md:col-span-3 md:text-right text-[12px] text-on-surface-variant tabular-nums">
-                {review.placement.estimatedFinishDate
-                  ? `Projected ${formatIsoDate(review.placement.estimatedFinishDate)}`
-                  : review.placement.forecastStatus.replace(/_/g, " ")}
-              </div>
-            </div>
-
-            {/* Social Verdict */}
-            <div className="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
-              <div className="md:col-span-4 flex items-center gap-2">
-                <Link
-                  href="/social"
-                  className="font-display text-[22px] text-on-surface hover:underline"
-                >
-                  Social Life
-                </Link>
-                <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-medium text-on-surface capitalize">
-                  {verdictBadge(review.social.verdict)}
-                </span>
-              </div>
-              <div className="md:col-span-5 text-[13px] text-on-surface tabular-nums">
-                {review.social.openPromisesCount} open promise
-                {review.social.openPromisesCount === 1 ? "" : "s"} ·{" "}
-                {review.social.confirmedPlansCount} confirmed plan
-                {review.social.confirmedPlansCount === 1 ? "" : "s"}
-              </div>
-              <div className="md:col-span-3 md:text-right text-[12px] text-on-surface-variant">
-                {review.social.waitingForReplyCount} waiting for reply
-              </div>
-            </div>
-          </div>
-
-          {/* Weekly Slack, Drift & Next Decision */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-[13px] tabular-nums">
-            <div className="rounded border border-outline-variant bg-surface-container/30 p-3">
-              <div className="text-[11px] text-on-surface-variant">
-                Usable slack
-              </div>
-              <div className="font-medium text-on-surface mt-0.5">
-                {review.overall?.usableSlackDays ?? 0} buffer day
-                {(review.overall?.usableSlackDays ?? 0) === 1 ? "" : "s"}
-              </div>
-            </div>
-            <div className="rounded border border-outline-variant bg-surface-container/30 p-3">
-              <div className="text-[11px] text-on-surface-variant">
-                Open overdue / Late vs postponed
-              </div>
-              <div className="font-medium text-on-surface mt-0.5">
-                {review.overall?.stillOpenOverdue?.length ?? 0} overdue ·{" "}
-                {review.overall?.completedLate?.length ?? 0} late ·{" "}
-                {review.overall?.deliberatelyPostponedCount ?? 0} postponed
-              </div>
-            </div>
-            <div className="md:col-span-2 rounded border border-primary/50 bg-surface-container/50 p-3">
-              <div className="text-[11px] text-on-surface-variant">
-                Most important weekly decision
-              </div>
-              <div className="font-medium text-on-surface mt-0.5">
-                {review.overall?.nextDecision ?? "No urgent schedule decision."}
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      {/* PLAN REVIEW / RECOMMENDATION PRIORITY SECTION */}
-      {proposal && (
-        <HagenPlanReview
-          proposal={proposal}
-          onApproved={async () => {
-            await loadWeeklyReview({ silent: true, privacyFlag: privacy });
-            if (activeRunId) await fetchRunById(activeRunId);
-          }}
-          onRequestFreshPreview={() => {
-            if (run?.originalRequest) {
-              void submitRunRequest(run.originalRequest);
-            }
-          }}
-          onUnauthorized={markExpired}
-        />
-      )}
-
-      {/* ASK HAGEN INPUT */}
-      <section
-        aria-labelledby="ask-hagen-heading"
-        className="flex flex-col gap-4"
-      >
-        <div>
-          <h2
-            id="ask-hagen-heading"
-            className="font-display text-[26px] text-on-surface"
-          >
-            Ask Hagen about your schedule
-          </h2>
-          <p className="text-[13px] text-on-surface-variant">
-            Ask in plain text (for example: &ldquo;Can I keep Friday free?&rdquo;)
-            to preview schedule options without changing approved dates.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
-          <input
-            type="text"
-            aria-label="Ask Hagen"
-            value={promptText}
-            placeholder="Can I keep Friday free?"
-            onChange={(e) => {
-              setPromptText(e.target.value);
-            }}
-            className="flex-1 rounded border border-outline-variant bg-surface px-3.5 py-2.5 text-[14px] text-on-surface"
-          />
-          <button
-            type="submit"
-            disabled={submitting || !promptText.trim()}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-primary text-on-primary text-[13px] font-medium disabled:opacity-60"
-          >
-            <Send className="size-4" aria-hidden="true" />
-            <span>
-              {submitting
-                ? "Submitting..."
-                : validated?.needsClarification
-                  ? "Reply to Hagen"
-                  : "Ask Hagen"}
-            </span>
-          </button>
-          {(run || activeRunId) && (
             <button
               type="button"
-              onClick={handleNewTopic}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded border border-outline-variant bg-surface text-[13px] text-on-surface-variant hover:text-on-surface"
+              className="hagen-control hagen-briefing-mobile"
+              aria-label="Open weekly intelligence"
+              title="Weekly intelligence"
+              onClick={() => setDrawer("intelligence")}
             >
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              <span>New topic</span>
+              <PanelRight size={16} aria-hidden />
             </button>
-          )}
-        </form>
+            <details className="relative">
+              <summary
+                className="hagen-control cursor-pointer list-none"
+                aria-label="Agent details"
+                title="Agent details"
+              >
+                <Info size={16} aria-hidden />
+              </summary>
+              <div className="absolute right-0 z-10 mt-2 w-64 rounded-lg border border-outline-variant bg-surface p-3 text-xs leading-5 shadow-sm">
+                <p>
+                  Model used{" "}
+                  <strong>
+                    {latest?.model ?? "Available when a run responds"}
+                  </strong>
+                </p>
+                {latest?.tokenUsage?.totalTokens != null && (
+                  <p>
+                    Tokens{" "}
+                    {latest.tokenUsage.totalTokens.toLocaleString("en-IN")}
+                  </p>
+                )}
+                <p className="mt-2 text-on-surface-variant">
+                  Briefing privacy hides identifying details in the weekly
+                  panel.
+                </p>
+              </div>
+            </details>
+          </div>
+        </header>
 
-        {submitError && (
+        <div className="relative flex min-h-0 flex-1">
           <div
-            role="alert"
-            className="rounded border border-outline-variant bg-surface-container p-3 text-[13px] text-on-surface"
+            ref={transcript}
+            role="region"
+            aria-label="Conversation"
+            tabIndex={0}
+            className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 lg:py-8"
+            onScroll={() => {
+              const element = transcript.current;
+              if (!element) return;
+              const near =
+                element.scrollHeight -
+                  element.scrollTop -
+                  element.clientHeight <
+                100;
+              nearBottom.current = near;
+              setJumpVisible(!near);
+              if (root.current) {
+                if (near) sessionStorage.removeItem(scrollKey(root.current));
+                else
+                  sessionStorage.setItem(
+                    scrollKey(root.current),
+                    String(element.scrollTop),
+                  );
+              }
+            }}
           >
-            {submitError}
-          </div>
-        )}
-
-        {/* Active / Recovered Run Status */}
-        {run && (
-          <div className="rounded border border-outline-variant bg-surface-container/30 p-4 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[13px]">
-                {!TERMINAL_STATUSES.has(run.status) &&
-                  run.status !== "paused_credential" && (
-                    <Loader2
-                      className="size-4 animate-spin text-primary"
-                      aria-hidden="true"
-                    />
-                  )}
-                <span className="font-medium text-on-surface">
-                  &ldquo;{run.originalRequest}&rdquo;
-                </span>
-                <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-medium text-on-surface">
-                  {run.status.replace(/_/g, " ")}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {run.status === "paused_credential" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleResumeRun()}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary text-[12px] font-medium"
-                  >
-                    <Play className="size-3.5" aria-hidden="true" />
-                    <span>Resume run</span>
-                  </button>
-                )}
-                {!TERMINAL_STATUSES.has(run.status) && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCancelRun()}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface text-[12px] text-on-surface-variant hover:text-on-surface"
-                  >
-                    <XCircle className="size-3.5" aria-hidden="true" />
-                    <span>Cancel run</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {run.status === "retry_wait" && (
-              <p className="text-[12px] text-on-surface-variant tabular-nums">
-                Waiting for transient retry (attempt {run.attemptCount})
-                {run.nextRetryAt
-                  ? ` · Next attempt at ${new Date(run.nextRetryAt).toLocaleTimeString()}`
-                  : ""}
-              </p>
-            )}
-
-            {run.status === "paused_credential" && (
-              <p className="text-[13px] text-on-surface">
-                Paused on Gemini configuration. Fix credentials and click Resume run.
-              </p>
-            )}
-
-            {run.status === "failed" && (
-              <p className="text-[13px] text-on-surface">
-                {run.errorCategory === "rate_limit" && run.sanitizedError
-                  ? run.sanitizedError
-                  : `Unable to complete request (${run.errorCategory ?? "error"}).`}
-              </p>
-            )}
-            {run.status === "cancelled" && run.lastStep === "superseded" && (
-              <p className="text-[13px] text-on-surface">{run.sanitizedError}</p>
-            )}
-
-            {/* Plain-text model / deterministic narrative */}
-            {validated?.summary && (
-              <div className="rounded border border-outline-variant/70 bg-surface p-3.5 flex flex-col gap-1.5 text-[13px]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-on-surface-variant">
-                    {run.model && run.model !== "deterministic-policy"
-                      ? run.model
-                      : "Hagen"}
-                  </span>
-                  {validated.dateRange && (
-                    <span className="text-[11px] text-on-surface-variant tabular-nums">
-                      {validated.dateRange.from} to {validated.dateRange.to}
-                    </span>
-                  )}
-                </div>
-                <p className="text-on-surface">{validated.summary}</p>
-                {validated.recommendation && (
-                  <p className="text-on-surface-variant">
-                    {validated.recommendation}
-                  </p>
-                )}
-                {validated.singleOptionReason && (
-                  <p className="text-[12px] text-on-surface-variant">
-                    {validated.singleOptionReason}
-                  </p>
-                )}
-                {validated.undoAction?.type === "undo_ce_study_sessions" && (
-                  <div className="pt-1 flex items-center gap-2">
-                    {validated.undoAction.undone ? (
-                      <span className="text-[12px] font-medium text-on-surface-variant">
-                        Study update undone.
-                      </span>
-                    ) : (
+            <div className="mx-auto flex min-h-full w-full max-w-[48rem] flex-col gap-8">
+              {opening && !turns.length && (
+                <p
+                  role="status"
+                  className="my-auto text-center text-sm text-on-surface-variant"
+                >
+                  Opening conversation…
+                </p>
+              )}
+              {!opening && !turns.length && !error && (
+                <div className="mx-auto my-auto w-full max-w-lg py-3">
+                  <Image
+                    src="/art/planners-desk.svg"
+                    width={112}
+                    height={70}
+                    alt=""
+                    className="mx-auto mb-4 h-14 w-auto opacity-80 sm:h-16"
+                  />
+                  <h2 className="text-center font-display text-[clamp(26px,4vw,36px)] leading-tight">
+                    What can I help you with today?
+                  </h2>
+                  <div className="mt-5 grid gap-1.5 sm:grid-cols-2">
+                    {suggestions.map((suggestion) => (
                       <button
                         type="button"
-                        disabled={undoing}
-                        onClick={() => void handleUndoCompletion()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline-variant bg-surface-container/50 text-[12px] font-medium text-on-surface hover:bg-surface-container disabled:opacity-60"
+                        className="rounded-lg border border-outline-variant/65 bg-surface/65 px-3 py-2.5 text-left text-xs leading-5 hover:bg-surface-container sm:text-[13px]"
+                        key={suggestion}
+                        onClick={() => populate(suggestion)}
                       >
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
-                        <span>{undoing ? "Undoing..." : "Undo study update"}</span>
+                        {suggestion}
                       </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {validated?.alreadyFree && (
-              <div className="rounded border border-outline-variant bg-surface p-3.5 text-[13px] text-on-surface">
-                <strong>Already free:</strong> No schedule change or proposal
-                is needed.
-              </div>
-            )}
-
-            {validated?.missingPlan && (
-              <div className="rounded border border-outline-variant bg-surface p-3.5 text-[13px] text-on-surface">
-                <strong>No plan yet:</strong> I don&apos;t have a plan for that
-                date yet.
-              </div>
-            )}
-
-            {validated?.needsClarification && validated.clarificationQuestion && (
-              <div className="rounded border border-primary bg-surface p-3.5 text-[13px] text-on-surface">
-                <strong>Clarification needed:</strong>{" "}
-                {validated.clarificationQuestion}
-              </div>
-            )}
-
-            {validated?.readOnlySimulation &&
-              validated.simulatedOptions &&
-              validated.simulatedOptions.length > 0 && (
-                <div className="rounded border border-outline-variant bg-surface p-3.5 flex flex-col gap-2 text-[13px]">
-                  <span className="text-[11px] font-medium text-on-surface-variant">
-                    Read-only impact forecast (no calendar changes applied)
-                  </span>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {validated.simulatedOptions.map((opt) => (
-                      <div
-                        key={opt.optionId}
-                        className="rounded border border-outline-variant/70 p-2.5 flex flex-col gap-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-on-surface">
-                            {opt.label}
-                          </span>
-                          <span className="text-[11px] text-on-surface-variant tabular-nums">
-                            {opt.remainingBufferDays}d slack left
-                          </span>
-                        </div>
-                        <p className="text-[12px] text-on-surface-variant">
-                          {opt.explanation ??
-                            `${opt.bufferDaysConsumed} buffer day(s) used; ${opt.movedMilestones.length} milestone(s) moved.`}
-                        </p>
-                      </div>
                     ))}
                   </div>
                 </div>
               )}
-
-            {validated?.selectedOptionPreview && (
-              <div className="rounded border border-primary bg-surface p-3.5 flex flex-col gap-2.5 text-[13px]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-on-surface">
-                    Ready to apply: {validated.selectedOptionPreview.label}
-                  </span>
-                  {validated.selectedOptionPreview.recalculated && (
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">
-                      Recalculated against latest plan
-                    </span>
-                  )}
-                </div>
-                {validated.selectedOptionPreview.movedMilestones.length > 0 && (
-                  <ul className="text-[12px] text-on-surface-variant flex flex-col gap-1 tabular-nums">
-                    {validated.selectedOptionPreview.movedMilestones.map((m) => (
-                      <li key={m.code}>
-                        {m.code}: {m.fromDue} → {m.toDue}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {selectionNotice ? (
-                  <p className="text-[12px] font-medium text-on-surface">
-                    {selectionNotice}
-                  </p>
-                ) : (
-                  <div>
-                    <button
-                      type="button"
-                      disabled={approvingSelection}
-                      onClick={() => void handleApproveSelectedPreview()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary text-[12px] font-medium disabled:opacity-60"
-                    >
-                      <span>
-                        {approvingSelection
-                          ? "Applying..."
-                          : "Approve selected option"}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+              {turns.map((turn, index) => (
+                <HagenConversationTurn
+                  key={turn.run.id}
+                  turn={
+                    index === turns.length - 1 &&
+                    linkedId &&
+                    linkedProposal?.id === linkedId
+                      ? {
+                          ...turn,
+                          proposals: [...turn.proposals, linkedProposal],
+                        }
+                      : turn
+                  }
+                  selectedPreview={preview}
+                  onUnauthorized={markExpired}
+                  onDraft={populate}
+                  refresh={refreshTurn}
+                  onUndo={undo}
+                  onRetry={
+                    index === turns.length - 1 && !waiting ? send : undefined
+                  }
+                />
+              ))}
+              {sending && (
+                <p role="status" className="text-xs text-on-surface-variant">
+                  Sending message…
+                </p>
+              )}
+            </div>
           </div>
-        )}
+          {jumpVisible && turns.length > 0 && (
+            <button
+              type="button"
+              className="hagen-control absolute bottom-2 left-1/2 -translate-x-1/2 border border-outline-variant bg-surface shadow-sm"
+              onClick={() => {
+                const element = transcript.current;
+                if (element) element.scrollTop = element.scrollHeight;
+              }}
+            >
+              <ArrowDown size={14} aria-hidden />
+              Latest
+            </button>
+          )}
+        </div>
 
-      </section>
-    </>
+        <div className="shrink-0 border-t border-outline-variant/70 bg-surface px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5">
+          <div className="mx-auto max-w-[48rem]">
+            {pollError && (
+              <p role="status" className="mb-2 text-xs text-on-surface-variant">
+                {pollError}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="mb-2 text-xs text-error">
+                {error}
+                {openFailed && queryRunId && (
+                  <button
+                    type="button"
+                    className="ml-2 underline"
+                    onClick={() => void loadConversation(queryRunId)}
+                  >
+                    Retry opening
+                  </button>
+                )}
+              </p>
+            )}
+            <form
+              onSubmit={submit}
+              className="flex items-end gap-2 rounded-xl border border-outline-variant bg-surface-low/60 p-2 focus-within:border-primary/70"
+            >
+              <textarea
+                ref={textarea}
+                aria-label="Message Hagen"
+                maxLength={6000}
+                rows={1}
+                value={text}
+                onChange={(event) => writeDraft(event.target.value)}
+                placeholder="Ask Hagen anything about your plans, progress or schedule…"
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    event.nativeEvent.keyCode !== 229
+                  ) {
+                    event.preventDefault();
+                    void send(text);
+                  }
+                }}
+                className="min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 outline-none placeholder:text-on-surface-variant/85 sm:text-sm"
+              />
+              {waiting && tipId ? (
+                <button
+                  type="button"
+                  className="hagen-control hagen-primary"
+                  disabled={actionBusy}
+                  title="Stop execution"
+                  aria-label="Stop execution"
+                  onClick={() => void perform(tipId, cancelHagenRun)}
+                >
+                  <Square size={15} aria-hidden />
+                </button>
+              ) : latest?.status === "paused_credential" ? (
+                <button
+                  type="button"
+                  className="hagen-control"
+                  disabled={actionBusy}
+                  onClick={() => void perform(latest.id, resumeHagenRun)}
+                >
+                  Resume after setup
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="hagen-control hagen-primary"
+                  disabled={
+                    !text.trim() ||
+                    opening ||
+                    openFailed ||
+                    sending ||
+                    actionBusy
+                  }
+                  aria-label="Send message"
+                  title="Send message"
+                >
+                  <ArrowUp size={18} aria-hidden />
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      </div>
+
+      {intelligence && (
+        <aside
+          id="hagen-intelligence"
+          aria-label="Weekly intelligence panel"
+          className="hidden min-h-0 w-[clamp(258px,24vw,336px)] shrink-0 overflow-y-auto overscroll-contain border-l border-outline-variant/70 bg-surface-low/45 lg:block"
+        >
+          <HagenIntelligence
+            key={String(privacy)}
+            privacy={privacy}
+            onUnauthorized={markExpired}
+          />
+        </aside>
+      )}
+      {drawer === "history" && (
+        <HagenDrawer title="Conversations" onClose={() => setDrawer(null)}>
+          <ConversationHistory
+            onOpen={switchTo}
+            onNew={() => switchTo(null)}
+            onUnauthorized={markExpired}
+          />
+        </HagenDrawer>
+      )}
+      {drawer === "intelligence" && (
+        <HagenDrawer title="Weekly intelligence" onClose={() => setDrawer(null)}>
+          <HagenIntelligence
+            key={String(privacy)}
+            privacy={privacy}
+            onUnauthorized={markExpired}
+            showHeading={false}
+          />
+        </HagenDrawer>
+      )}
+    </div>
   );
 }

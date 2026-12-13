@@ -349,17 +349,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         </header>
 
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 lg:px-8 pt-6 lg:pt-8 pb-12 flex flex-col gap-6">
-          <motion.div
-            key={pathname}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={MOTION_TRANSITIONS.surfaceEnter}
-            className="flex flex-col gap-6"
-          >
-            {children}
-          </motion.div>
-        </main>
+        {pathname === "/hagen" ? (
+          <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        ) : (
+          <main className="flex-1 max-w-6xl w-full mx-auto px-4 lg:px-8 pt-6 lg:pt-8 pb-12 flex flex-col gap-6">
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={MOTION_TRANSITIONS.surfaceEnter}
+              className="flex flex-col gap-6"
+            >
+              {children}
+            </motion.div>
+          </main>
+        )}
       </div>
     </div>
   );
