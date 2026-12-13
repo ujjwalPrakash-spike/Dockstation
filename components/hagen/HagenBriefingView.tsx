@@ -101,10 +101,7 @@ function HagenDrawer({
             <X size={17} aria-hidden />
           </button>
         </header>
-        <div
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-          data-lenis-prevent
-        >
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {children}
         </div>
       </div>
@@ -630,7 +627,7 @@ export function HagenBriefingView() {
   }
 
   return (
-    <div ref={workspace} className="hagen-workspace" data-lenis-prevent>
+    <div ref={workspace} className="hagen-workspace">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline-variant/75 px-3 py-2.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -735,105 +732,102 @@ export function HagenBriefingView() {
           </div>
         </header>
 
-        <div className="relative flex min-h-0 flex-1">
-          <div
-            ref={transcript}
-            role="region"
-            aria-label="Conversation"
-            data-hagen-transcript
-            tabIndex={0}
-            className="min-w-0 flex-1 overflow-y-auto overscroll-y-none px-3 py-5 sm:px-6 lg:py-8"
-            onWheel={(event) => {
-              if (event.deltaY < 0 && !event.ctrlKey)
-                followLatest.current = false;
-            }}
-            onScroll={() => {
-              const element = transcript.current;
-              if (!element) return;
-              const distanceFromBottom =
-                element.scrollHeight -
-                  element.scrollTop -
-                element.clientHeight;
-              const atBottom = distanceFromBottom <= 2;
-              followLatest.current = atBottom;
-              setJumpVisible(distanceFromBottom >= 100);
-              if (root.current) {
-                if (atBottom)
-                  sessionStorage.removeItem(scrollKey(root.current));
-                else
-                  sessionStorage.setItem(
-                    scrollKey(root.current),
-                    String(element.scrollTop),
-                  );
-              }
-            }}
-          >
-            <div className="mx-auto flex min-h-full w-full max-w-[48rem] flex-col gap-8">
-              {opening && !turns.length && (
-                <p
-                  role="status"
-                  className="my-auto text-center text-sm text-on-surface-variant"
-                >
-                  Opening conversation…
-                </p>
-              )}
-              {!opening && !turns.length && !error && (
-                <div className="mx-auto my-auto w-full max-w-lg py-3">
-                  <Image
-                    src="/art/planners-desk.svg"
-                    width={112}
-                    height={70}
-                    alt=""
-                    className="mx-auto mb-4 h-14 w-auto opacity-80 sm:h-16"
-                  />
-                  <h2 className="text-center font-display text-[clamp(26px,4vw,36px)] leading-tight">
-                    What can I help you with today?
-                  </h2>
-                  <div className="mt-5 grid gap-1.5 sm:grid-cols-2">
-                    {suggestions.map((suggestion) => (
-                      <button
-                        type="button"
-                        className="rounded-lg border border-outline-variant/65 bg-surface/65 px-3 py-2.5 text-left text-xs leading-5 hover:bg-surface-container sm:text-[13px]"
-                        key={suggestion}
-                        onClick={() => populate(suggestion)}
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {turns.map((turn, index) => (
-                <HagenConversationTurn
-                  key={turn.run.id}
-                  turn={
-                    index === turns.length - 1 &&
-                    linkedId &&
-                    linkedProposal?.id === linkedId
-                      ? {
-                          ...turn,
-                          proposals: [...turn.proposals, linkedProposal],
-                        }
-                      : turn
-                  }
-                  selectedPreview={preview}
-                  onUnauthorized={markExpired}
-                  onDraft={populate}
-                  refresh={refreshTurn}
-                  onUndo={undo}
-                  onRetry={
-                    index === turns.length - 1 && !waiting ? send : undefined
-                  }
+        <div
+          ref={transcript}
+          role="region"
+          aria-label="Conversation"
+          data-hagen-transcript
+          tabIndex={0}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain"
+          onWheel={(event) => {
+            if (event.deltaY < 0 && !event.ctrlKey)
+              followLatest.current = false;
+          }}
+          onScroll={() => {
+            const element = transcript.current;
+            if (!element) return;
+            const distanceFromBottom =
+              element.scrollHeight - element.scrollTop - element.clientHeight;
+            const atBottom = distanceFromBottom <= 2;
+            followLatest.current = atBottom;
+            setJumpVisible(distanceFromBottom >= 100);
+            if (root.current) {
+              if (atBottom) sessionStorage.removeItem(scrollKey(root.current));
+              else
+                sessionStorage.setItem(
+                  scrollKey(root.current),
+                  String(element.scrollTop),
+                );
+            }
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-[49.5rem] grow shrink-0 flex-col gap-8 px-3 py-5 sm:max-w-[51rem] sm:px-6 lg:py-8">
+            {opening && !turns.length && (
+              <p
+                role="status"
+                className="my-auto text-center text-sm text-on-surface-variant"
+              >
+                Opening conversation…
+              </p>
+            )}
+            {!opening && !turns.length && !error && (
+              <div className="mx-auto my-auto w-full max-w-lg py-3">
+                <Image
+                  src="/art/planners-desk.svg"
+                  width={112}
+                  height={70}
+                  alt=""
+                  className="mx-auto mb-4 h-14 w-auto opacity-80 sm:h-16"
                 />
-              ))}
-              {sending && (
-                <p role="status" className="text-xs text-on-surface-variant">
-                  Sending message…
-                </p>
-              )}
-            </div>
+                <h2 className="text-center font-display text-[clamp(26px,4vw,36px)] leading-tight">
+                  What can I help you with today?
+                </h2>
+                <div className="mt-5 grid gap-1.5 sm:grid-cols-2">
+                  {suggestions.map((suggestion) => (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-outline-variant/65 bg-surface/65 px-3 py-2.5 text-left text-xs leading-5 hover:bg-surface-container sm:text-[13px]"
+                      key={suggestion}
+                      onClick={() => populate(suggestion)}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {turns.map((turn, index) => (
+              <HagenConversationTurn
+                key={turn.run.id}
+                turn={
+                  index === turns.length - 1 &&
+                  linkedId &&
+                  linkedProposal?.id === linkedId
+                    ? {
+                        ...turn,
+                        proposals: [...turn.proposals, linkedProposal],
+                      }
+                    : turn
+                }
+                selectedPreview={preview}
+                onUnauthorized={markExpired}
+                onDraft={populate}
+                refresh={refreshTurn}
+                onUndo={undo}
+                onRetry={
+                  index === turns.length - 1 && !waiting ? send : undefined
+                }
+              />
+            ))}
+            {sending && (
+              <p role="status" className="text-xs text-on-surface-variant">
+                Sending message…
+              </p>
+            )}
+          </div>
+          <div className="sticky bottom-0 z-10 shrink-0 border-t border-outline-variant/70 bg-surface px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5">
             {jumpVisible && turns.length > 0 && (
-              <div className="pointer-events-none sticky bottom-0 z-10 h-0">
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-0">
                 <button
                   type="button"
                   className="hagen-control pointer-events-auto absolute bottom-2 left-1/2 -translate-x-1/2 border border-outline-variant bg-surface shadow-sm"
@@ -849,93 +843,93 @@ export function HagenBriefingView() {
                 </button>
               </div>
             )}
-          </div>
-        </div>
-
-        <div className="shrink-0 border-t border-outline-variant/70 bg-surface px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5">
-          <div className="mx-auto max-w-[48rem]">
-            {pollError && (
-              <p role="status" className="mb-2 text-xs text-on-surface-variant">
-                {pollError}
-              </p>
-            )}
-            {error && (
-              <p role="alert" className="mb-2 text-xs text-error">
-                {error}
-                {openFailed && queryRunId && (
+            <div className="mx-auto max-w-[48rem]">
+              {pollError && (
+                <p
+                  role="status"
+                  className="mb-2 text-xs text-on-surface-variant"
+                >
+                  {pollError}
+                </p>
+              )}
+              {error && (
+                <p role="alert" className="mb-2 text-xs text-error">
+                  {error}
+                  {openFailed && queryRunId && (
+                    <button
+                      type="button"
+                      className="ml-2 underline"
+                      onClick={() => void loadConversation(queryRunId)}
+                    >
+                      Retry opening
+                    </button>
+                  )}
+                </p>
+              )}
+              <form
+                onSubmit={submit}
+                className="flex items-end gap-2 rounded-xl border border-outline-variant bg-surface-low/60 p-2 focus-within:border-primary/70"
+              >
+                <textarea
+                  ref={textarea}
+                  aria-label="Message Hagen"
+                  maxLength={6000}
+                  rows={1}
+                  value={text}
+                  onChange={(event) => writeDraft(event.target.value)}
+                  placeholder="Ask Hagen anything about your plans, progress or schedule…"
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing &&
+                      event.nativeEvent.keyCode !== 229
+                    ) {
+                      event.preventDefault();
+                      void send(text);
+                    }
+                  }}
+                  className="min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 outline-none placeholder:text-on-surface-variant/85 sm:text-sm"
+                />
+                {waiting && tipId ? (
                   <button
                     type="button"
-                    className="ml-2 underline"
-                    onClick={() => void loadConversation(queryRunId)}
+                    className="hagen-control hagen-primary"
+                    disabled={actionBusy}
+                    title="Stop execution"
+                    aria-label="Stop execution"
+                    onClick={() => void perform(tipId, cancelHagenRun)}
                   >
-                    Retry opening
+                    <Square size={15} aria-hidden />
+                  </button>
+                ) : latest?.status === "paused_credential" ? (
+                  <button
+                    type="button"
+                    className="hagen-control"
+                    disabled={actionBusy}
+                    onClick={() => void perform(latest.id, resumeHagenRun)}
+                  >
+                    Resume after setup
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="hagen-control hagen-primary"
+                    disabled={
+                      !text.trim() ||
+                      opening ||
+                      openFailed ||
+                      sending ||
+                      actionBusy
+                    }
+                    aria-label="Send message"
+                    title="Send message"
+                  >
+                    <ArrowUp size={18} aria-hidden />
                   </button>
                 )}
-              </p>
-            )}
-            <form
-              onSubmit={submit}
-              className="flex items-end gap-2 rounded-xl border border-outline-variant bg-surface-low/60 p-2 focus-within:border-primary/70"
-            >
-              <textarea
-                ref={textarea}
-                aria-label="Message Hagen"
-                maxLength={6000}
-                rows={1}
-                value={text}
-                onChange={(event) => writeDraft(event.target.value)}
-                placeholder="Ask Hagen anything about your plans, progress or schedule…"
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.nativeEvent.keyCode !== 229
-                  ) {
-                    event.preventDefault();
-                    void send(text);
-                  }
-                }}
-                className="min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[16px] leading-6 outline-none placeholder:text-on-surface-variant/85 sm:text-sm"
-              />
-              {waiting && tipId ? (
-                <button
-                  type="button"
-                  className="hagen-control hagen-primary"
-                  disabled={actionBusy}
-                  title="Stop execution"
-                  aria-label="Stop execution"
-                  onClick={() => void perform(tipId, cancelHagenRun)}
-                >
-                  <Square size={15} aria-hidden />
-                </button>
-              ) : latest?.status === "paused_credential" ? (
-                <button
-                  type="button"
-                  className="hagen-control"
-                  disabled={actionBusy}
-                  onClick={() => void perform(latest.id, resumeHagenRun)}
-                >
-                  Resume after setup
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  className="hagen-control hagen-primary"
-                  disabled={
-                    !text.trim() ||
-                    opening ||
-                    openFailed ||
-                    sending ||
-                    actionBusy
-                  }
-                  aria-label="Send message"
-                  title="Send message"
-                >
-                  <ArrowUp size={18} aria-hidden />
-                </button>
-              )}
-            </form>
+              </form>
+            </div>
           </div>
         </div>
       </div>
@@ -963,7 +957,10 @@ export function HagenBriefingView() {
         </HagenDrawer>
       )}
       {drawer === "intelligence" && (
-        <HagenDrawer title="Weekly intelligence" onClose={() => setDrawer(null)}>
+        <HagenDrawer
+          title="Weekly intelligence"
+          onClose={() => setDrawer(null)}
+        >
           <HagenIntelligence
             key={String(privacy)}
             privacy={privacy}
