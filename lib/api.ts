@@ -320,6 +320,7 @@ export interface HagenOptionSummary {
   explanation?: string;
   kind: "apply_schedule" | "keep_current";
   datesFreed: string[];
+  openedDates?: { date: string; capacityUnits: number }[];
   bufferDaysConsumed: number;
   remainingBufferDays: number;
   protectedConflicts: string[];

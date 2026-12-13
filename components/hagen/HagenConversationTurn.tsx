@@ -261,6 +261,11 @@ function OptionFacts({ option }: { option: HagenOptionSummary }) {
       {!!option.datesFreed?.length && (
         <p>Dates freed {option.datesFreed.map(formatIsoDate).join(", ")}</p>
       )}
+      {!!option.openedDates?.length && (
+        <p>Reopen for study {option.openedDates.map(({ date, capacityUnits }) =>
+          `${formatIsoDate(date)} (${capacityUnits === 0.5 ? "half day" : "full day"})`,
+        ).join(", ")}</p>
+      )}
       {!!option.movedMilestones?.length && (
         <details>
           <summary className="cursor-pointer font-medium">
