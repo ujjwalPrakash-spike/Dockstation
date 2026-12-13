@@ -35,6 +35,8 @@ const toolLabels: Record<string, string> = {
   free_dates: "Checking how to free dates",
   reorder_chapters: "Checking chapter order",
   reschedule_chapter: "Checking the requested chapter deadline",
+  reschedule_milestones: "Checking the requested milestones and deadline",
+  swap_chapters: "Checking whether the chapters can swap slots",
   set_chapter_confidence: "Saving the chapter confidence rating",
   log_study_session: "Recording study progress",
   correct_study_session: "Correcting a study session",
