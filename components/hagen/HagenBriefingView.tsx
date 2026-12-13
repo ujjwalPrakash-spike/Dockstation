@@ -267,7 +267,7 @@ export function HagenBriefingView() {
   } | null>(null);
   const submitting = useRef(false);
   const acting = useRef(false);
-  const nearBottom = useRef(true);
+  const followLatest = useRef(true);
   const scrollRestore = useRef<number | null>(null);
   const mounted = useRef(true);
   const pendingRead = useRef(new Map<string, Promise<Turn>>());
@@ -324,7 +324,7 @@ export function HagenBriefingView() {
       if (!id) {
         localStorage.removeItem(HAGEN_STORAGE_KEY);
         root.current = null;
-        nearBottom.current = true;
+        followLatest.current = true;
         scrollRestore.current = null;
         setTurns([]);
         setText(sessionStorage.getItem(draftKey(null)) ?? "");
@@ -340,7 +340,7 @@ export function HagenBriefingView() {
         const previousScroll = sessionStorage.getItem(scrollKey(root.current));
         scrollRestore.current =
           previousScroll === null ? null : Number(previousScroll);
-        nearBottom.current = previousScroll === null;
+        followLatest.current = previousScroll === null;
         setTurns(response.turns);
         setText(sessionStorage.getItem(draftKey(root.current)) ?? "");
       } catch (err) {
@@ -406,7 +406,7 @@ export function HagenBriefingView() {
     if (scrollRestore.current !== null) {
       element.scrollTop = scrollRestore.current;
       scrollRestore.current = null;
-    } else if (nearBottom.current) element.scrollTop = element.scrollHeight;
+    } else if (followLatest.current) element.scrollTop = element.scrollHeight;
   }, [turns, opening]);
 
   const refresh = useCallback(async (id: string) => {
@@ -573,7 +573,7 @@ export function HagenBriefingView() {
           localStorage.setItem(HAGEN_STORAGE_KEY, response.run.id);
           return;
         }
-        nearBottom.current = true;
+        followLatest.current = true;
         setJumpVisible(false);
         selected.current = response.run.id;
         setTurns((previous) => [
@@ -741,19 +741,24 @@ export function HagenBriefingView() {
             role="region"
             aria-label="Conversation"
             tabIndex={0}
-            className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-6 lg:py-8"
+            className="min-w-0 flex-1 overflow-y-auto overscroll-y-none px-3 py-5 sm:px-6 lg:py-8"
+            onWheel={(event) => {
+              if (event.deltaY < 0 && !event.ctrlKey)
+                followLatest.current = false;
+            }}
             onScroll={() => {
               const element = transcript.current;
               if (!element) return;
-              const near =
+              const distanceFromBottom =
                 element.scrollHeight -
                   element.scrollTop -
-                  element.clientHeight <
-                100;
-              nearBottom.current = near;
-              setJumpVisible(!near);
+                element.clientHeight;
+              const atBottom = distanceFromBottom <= 2;
+              followLatest.current = atBottom;
+              setJumpVisible(distanceFromBottom >= 100);
               if (root.current) {
-                if (near) sessionStorage.removeItem(scrollKey(root.current));
+                if (atBottom)
+                  sessionStorage.removeItem(scrollKey(root.current));
                 else
                   sessionStorage.setItem(
                     scrollKey(root.current),
@@ -833,7 +838,9 @@ export function HagenBriefingView() {
                   className="hagen-control pointer-events-auto absolute bottom-2 left-1/2 -translate-x-1/2 border border-outline-variant bg-surface shadow-sm"
                   onClick={() => {
                     const element = transcript.current;
-                    if (element) element.scrollTop = element.scrollHeight;
+                    if (!element) return;
+                    followLatest.current = true;
+                    element.scrollTop = element.scrollHeight;
                   }}
                 >
                   <ArrowDown size={14} aria-hidden />
