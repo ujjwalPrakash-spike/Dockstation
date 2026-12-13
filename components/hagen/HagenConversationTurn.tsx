@@ -1,19 +1,12 @@
 "use client";
 
 import { Activity, Check, ChevronDown, Copy, Sparkles } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { memo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import {
-  ApiError,
-  approveHagenProposal,
-  getHagenProposal,
-  type HagenOptionSummary,
-  type HagenProposalDetail,
-  type HagenReceipt,
-  type HagenRunStatusResponse,
-} from "@/lib/api";
+import { type HagenReceipt, type HagenRunStatusResponse } from "@/lib/api";
 import { formatIsoDate } from "@/lib/format";
+import { HagenPlanReview, OptionFacts } from "./HagenPlanReview";
 
 type Run = HagenRunStatusResponse["run"];
 type Change = HagenReceipt["affectedRecords"][number];
@@ -198,7 +191,7 @@ function Receipt({ value }: { value: HagenReceipt }) {
   const rows = value.affectedRecords.flatMap(receiptRows);
   const title = receiptLabels[value.operation] ?? labelFor(value.operation);
   return (
-    <details className="rounded-lg border border-outline-variant/65 bg-surface/65 px-3.5 py-2.5">
+    <details className="border-b border-outline-variant/60 pb-2">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold">
         <Check size={15} aria-hidden />
         {title}
@@ -244,228 +237,6 @@ function Receipt({ value }: { value: HagenReceipt }) {
   );
 }
 
-function OptionFacts({ option }: { option: HagenOptionSummary }) {
-  return (
-    <div className="space-y-1.5 text-xs leading-5 text-on-surface-variant">
-      {option.explanation && <p>{option.explanation}</p>}
-      {!!option.placementDays?.length && (
-        <ul className="space-y-1">
-          {option.placementDays.map((day) => (
-            <li key={day.date}>{formatIsoDate(day.date)} · {day.questions.join(", ")}</li>
-          ))}
-        </ul>
-      )}
-      {!!option.capacityIncreases?.length && (
-        <div>
-          <p className="font-medium">Extra study time</p>
-          <ul className="space-y-1">
-            {option.capacityIncreases.map((day) => (
-              <li key={day.date}>
-                {formatIsoDate(day.date)} · {day.previousCapacityUnits} →{" "}
-                {day.capacityUnits} study days
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {option.chapterSchedule && (
-        <dl>
-          <div><dt className="inline">Previous deadline</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.previousDeadline)}</dd></div>
-          <div><dt className="inline">{option.chapterSchedule.approvedDeadline ? "Proposed deadline" : "Finish by"}</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.approvedDeadline ?? option.chapterSchedule.requestedDeadline)}</dd></div>
-          <div><dt className="inline">Forecast finish</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.forecastFinish)}</dd></div>
-        </dl>
-      )}
-      <p>
-        {option.bufferDaysConsumed ?? 0}d buffer used ·{" "}
-        {option.remainingBufferDays ?? "—"}d remaining
-      </p>
-      {!!option.datesFreed?.length && (
-        <p>Dates freed {option.datesFreed.map(formatIsoDate).join(", ")}</p>
-      )}
-      {!!option.openedDates?.length && (
-        <p>Reopen for study {option.openedDates.map(({ date, capacityUnits }) =>
-          `${formatIsoDate(date)} (${capacityUnits === 0.5 ? "half day" : "full day"})`,
-        ).join(", ")}</p>
-      )}
-      {!!option.movedMilestones?.length && (
-        <details>
-          <summary className="cursor-pointer font-medium">
-            {option.movedMilestones.length} milestone{" "}
-            {option.movedMilestones.length === 1 ? "change" : "changes"}
-          </summary>
-          <ul className="mt-1 space-y-1">
-            {option.movedMilestones.map((move) => (
-              <li key={move.code}>
-                {move.title && `${move.title} · `}{formatIsoDate(move.fromDue)} →{" "}
-                {formatIsoDate(move.toDue)}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {!!option.protectedConflicts?.length && (
-        <p className="text-error">{option.protectedConflicts.join(" ")}</p>
-      )}
-    </div>
-  );
-}
-
-function Proposal({
-  proposal,
-  refresh,
-  onUnauthorized,
-  onDraft,
-  initialSelection,
-}: {
-  proposal: HagenProposalDetail;
-  refresh: (runId: string) => Promise<void>;
-  onUnauthorized: () => void;
-  onDraft: (text: string) => void;
-  initialSelection?: string;
-}) {
-  const [selected, setSelected] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<HagenProposalDetail | null>(null);
-  const [error, setError] = useState("");
-  const actionLock = useRef(false);
-  const keys = useRef(new Map<string, string>());
-  const liveProposal = result ?? proposal;
-  const status = liveProposal.status;
-  const pending = status === "pending";
-  const outdated = status === "stale" || status === "superseded";
-  const choice = liveProposal.options.find(
-    (option) => option.optionId === (selected ?? initialSelection),
-  );
-
-  async function resolve(optionId: string, approvalReason: string) {
-    if (actionLock.current) return;
-    actionLock.current = true;
-    setSubmitting(true);
-    setError("");
-    const key = keys.current.get(optionId) ?? crypto.randomUUID();
-    keys.current.set(optionId, key);
-    try {
-      const outcome = await approveHagenProposal(liveProposal.id, {
-        optionId,
-        approvalReason,
-        idempotencyKey: key,
-      });
-      if (outcome.proposal) setResult(outcome.proposal);
-      const source = liveProposal.sourceRunId ?? liveProposal.runId;
-      if (source) await refresh(source);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "unauthorized")
-        onUnauthorized();
-      else {
-        setError(
-          err instanceof Error ? err.message : "Could not update the proposal.",
-        );
-        if (err instanceof ApiError && err.status === 409) {
-          const actual = await getHagenProposal(liveProposal.id).catch(
-            () => null,
-          );
-          if (actual) setResult(actual);
-        }
-      }
-    } finally {
-      actionLock.current = false;
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <section
-      aria-label="Schedule proposal"
-      className="space-y-2.5 rounded-xl border border-outline-variant/70 bg-surface/65 p-3.5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <h4 className="font-semibold text-sm">Schedule proposal</h4>
-        <span className="rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] text-on-surface-variant">
-          {pending
-            ? "Approval required"
-            : status === "applied"
-              ? "Applied"
-              : status === "dismissed"
-                ? "Dismissed"
-                : outdated
-                  ? "Outdated"
-                  : status}
-        </span>
-      </div>
-      {error && (
-        <p className="text-xs text-error" role="alert">
-          {error}
-        </p>
-      )}
-      {liveProposal.options.map((option) => (
-        <div
-          key={option.optionId}
-          className="space-y-1.5 rounded-lg bg-surface-container/40 p-3"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <p className="min-w-0 text-sm font-medium">{option.label}</p>
-            {pending && option.kind !== "keep_current" && (
-              <button
-                type="button"
-                className="hagen-control shrink-0"
-                aria-pressed={choice?.optionId === option.optionId}
-                disabled={submitting}
-                onClick={() => setSelected(option.optionId)}
-              >
-                {choice?.optionId === option.optionId ? "Selected" : "Select"}
-              </button>
-            )}
-            {!pending && liveProposal.selectedOptionId === option.optionId && (
-              <span className="text-xs font-medium">Selected</span>
-            )}
-          </div>
-          <OptionFacts option={option} />
-        </div>
-      ))}
-      {pending && (
-        <div className="flex flex-wrap gap-2">
-          {choice && choice.kind !== "keep_current" && (
-            <button
-              type="button"
-              className="hagen-control hagen-primary"
-              disabled={submitting}
-              onClick={() => void resolve(choice.optionId, choice.label)}
-            >
-              Approve selected option
-            </button>
-          )}
-          <button
-            type="button"
-            className="hagen-control"
-            disabled={submitting}
-            onClick={() =>
-              void resolve(
-                liveProposal.options.find(
-                  (option) => option.kind === "keep_current",
-                )?.optionId ?? "dismiss",
-                "Keep the current schedule",
-              )
-            }
-          >
-            Keep current plan
-          </button>
-        </div>
-      )}
-      {outdated && (
-        <button
-          type="button"
-          className="hagen-control"
-          onClick={() =>
-            onDraft("Please prepare a fresh preview against the current plan.")
-          }
-        >
-          Draft a fresh preview
-        </button>
-      )}
-    </section>
-  );
-}
-
 export const HagenConversationTurn = memo(function HagenConversationTurn({
   turn,
   onUnauthorized,
@@ -490,11 +261,15 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
   const busy = isHagenActive(run);
   const visibleText = output?.needsClarification
     ? (output.clarificationQuestion ?? output.summary)
-    : output?.summary;
+    : proposals.length
+      ? output?.verifiedSummary
+      : output?.summary;
   const [copied, setCopied] = useState(false);
   const receipts = [
     ...(output?.receipts ?? []),
-    ...(output?.approvalReceipt ? [output.approvalReceipt] : []),
+    ...(output?.approvalReceipt && !proposals.length
+      ? [output.approvalReceipt]
+      : []),
   ].filter(
     (receipt) =>
       receipt.validation === "verified" &&
@@ -545,7 +320,7 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
           {!!run.activity?.length && (
             <details
               open={busy}
-              className="rounded-lg border border-outline-variant/60 px-3 py-2 text-xs"
+              className="border-b border-outline-variant/60 pb-2 text-xs"
             >
               <summary className="flex cursor-pointer list-none items-center gap-2">
                 <Activity size={14} aria-hidden />
@@ -570,9 +345,11 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
             </details>
           )}
           {visibleText && <ResponseMarkdown text={visibleText} />}
-          {output?.recommendation && output.recommendation !== visibleText && (
-            <ResponseMarkdown text={output.recommendation} />
-          )}
+          {!proposals.length &&
+            output?.recommendation &&
+            output.recommendation !== visibleText && (
+              <ResponseMarkdown text={output.recommendation} />
+            )}
           {run.sanitizedError && (
             <p
               role={failure ? "alert" : undefined}
@@ -593,7 +370,7 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
           {run.forecasts?.map((forecast, index) => (
             <details
               key={index}
-              className="rounded-lg border border-outline-variant/65 p-3 text-xs"
+              className="border-b border-outline-variant/60 pb-2 text-xs"
             >
               <summary className="cursor-pointer font-semibold">
                 {forecast.label ?? "Schedule simulation"}
@@ -622,8 +399,8 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
                 ))}
                 {forecast.movedMilestones.map((move) => (
                   <p key={move.code}>
-                    {move.title && `${move.title} · `}{formatIsoDate(move.fromDue)} →{" "}
-                    {formatIsoDate(move.toDue)}
+                    {move.title && `${move.title} · `}
+                    {formatIsoDate(move.fromDue)} → {formatIsoDate(move.toDue)}
                   </p>
                 ))}
               </div>
@@ -632,14 +409,14 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
           {output?.simulatedOptions?.map((option) => (
             <section
               key={option.optionId}
-              className="space-y-1 rounded-lg border border-outline-variant/65 p-3"
+              className="space-y-1 border-b border-outline-variant/60 pb-2"
             >
               <h4 className="text-sm font-medium">{option.label} · Forecast</h4>
               <OptionFacts option={option} />
             </section>
           ))}
           {proposals.map((proposal) => (
-            <Proposal
+            <HagenPlanReview
               key={proposal.id}
               proposal={proposal}
               initialSelection={
@@ -647,9 +424,9 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
                   ? selectedPreview.optionId
                   : undefined
               }
-              refresh={refresh}
+              onResolved={() => refresh(run.id)}
               onUnauthorized={onUnauthorized}
-              onDraft={onDraft}
+              onRequestFreshPreview={() => onDraft(run.originalRequest)}
             />
           ))}
           {receipts.map((receipt, index) => (

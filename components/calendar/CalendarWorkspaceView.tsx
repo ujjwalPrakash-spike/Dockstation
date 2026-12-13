@@ -533,7 +533,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                   {mode === "overall" &&
                     day.socialItems.map((soc) => (
                       <Link
-                        key={soc.id}
+                        key={soc.planId}
                         href="/social"
                         className="rounded border border-outline-variant bg-surface p-2 text-[12px] flex flex-col gap-0.5 hover:bg-surface-container/30"
                       >
@@ -638,7 +638,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                     {mode === "overall" &&
                       activeMobileDay.socialItems.map((soc) => (
                         <Link
-                          key={soc.id}
+                          key={soc.planId}
                           href="/social"
                           className="rounded border border-outline-variant bg-surface p-3 text-[13px]"
                         >

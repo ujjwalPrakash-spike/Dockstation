@@ -156,7 +156,7 @@ export const SidebarWeeklySummary = memo(function SidebarWeeklySummary({
         {slack != null && <SummaryValue value={`${slack}d buffer`} />}
       </div>
 
-      <p className="h-[30px] text-[11px] leading-[15px] text-on-surface-variant line-clamp-2">
+      <p className="min-h-[30px] text-[11px] leading-[15px] text-on-surface-variant text-pretty">
         <SummaryValue value={nextDecision ?? ""} />
       </p>
 

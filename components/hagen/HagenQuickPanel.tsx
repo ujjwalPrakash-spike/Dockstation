@@ -9,12 +9,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { HagenPlanReview } from "@/components/hagen/HagenPlanReview";
 import {
   ApiError,
@@ -23,8 +18,13 @@ import {
   resumeHagenRun,
   undoHagenRun,
 } from "@/lib/api";
+import { useFocusRevalidation } from "@/lib/useFocusRevalidation";
 
-import { HAGEN_STORAGE_KEY, TERMINAL_STATUSES, useHagenRun } from "./useHagenRun";
+import {
+  HAGEN_STORAGE_KEY,
+  TERMINAL_STATUSES,
+  useHagenRun,
+} from "./useHagenRun";
 
 const QUICK_PROMPTS = [
   "How am I doing this week?",
@@ -43,17 +43,34 @@ export function HagenQuickPanel({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const { activeRunId, runState, accept, refresh: pollRun, epoch, reset } = useHagenRun(
-    () => typeof window === "undefined" ? null : window.localStorage.getItem(HAGEN_STORAGE_KEY),
+  const {
+    activeRunId,
+    runState,
+    accept,
+    refresh: pollRun,
+    epoch,
+    reset,
+  } = useHagenRun(
+    () =>
+      typeof window === "undefined"
+        ? null
+        : window.localStorage.getItem(HAGEN_STORAGE_KEY),
     onUnauthorized,
     (message) => setSubmitError(message || null),
   );
-  const clientRequestIdRef = useRef({ text: "", parent: undefined as string | undefined, key: crypto.randomUUID() });
+  const clientRequestIdRef = useRef({
+    text: "",
+    parent: undefined as string | undefined,
+    key: crypto.randomUUID(),
+  });
   const submittingRef = useRef(false);
   const notified = useRef<string | null>(null);
   useEffect(() => {
-    if (runState?.run.status === "completed" && runState.run.validatedOutput?.receipts?.length &&
-        notified.current !== runState.run.id) {
+    if (
+      runState?.run.status === "completed" &&
+      runState.run.validatedOutput?.receipts?.length &&
+      notified.current !== runState.run.id
+    ) {
       notified.current = runState.run.id;
       onMutationComplete?.();
     }
@@ -68,15 +85,26 @@ export function HagenQuickPanel({
     setSubmitError(null);
     try {
       const parentRunId = runState?.run.id ?? activeRunId ?? undefined;
-      if (clientRequestIdRef.current.text !== trimmed || clientRequestIdRef.current.parent !== parentRunId) {
-        clientRequestIdRef.current = { text: trimmed, parent: parentRunId, key: crypto.randomUUID() };
+      if (
+        clientRequestIdRef.current.text !== trimmed ||
+        clientRequestIdRef.current.parent !== parentRunId
+      ) {
+        clientRequestIdRef.current = {
+          text: trimmed,
+          parent: parentRunId,
+          key: crypto.randomUUID(),
+        };
       }
       const res = await createHagenRun({
         originalRequest: trimmed,
         clientRequestId: clientRequestIdRef.current.key,
         parentRunId,
       });
-      clientRequestIdRef.current = { text: "", parent: undefined, key: crypto.randomUUID() };
+      clientRequestIdRef.current = {
+        text: "",
+        parent: undefined,
+        key: crypto.randomUUID(),
+      };
       if (accept(res, started)) setPromptText("");
     } catch (err) {
       if (epoch() !== started) return;
@@ -126,8 +154,14 @@ export function HagenQuickPanel({
       accept(await action(activeRunId), started);
     } catch (error) {
       if (epoch() !== started) return;
-      if (error instanceof ApiError && error.code === "unauthorized") onUnauthorized?.();
-      else setSubmitError(error instanceof Error ? error.message : "Unable to update Hagen’s run.");
+      if (error instanceof ApiError && error.code === "unauthorized")
+        onUnauthorized?.();
+      else
+        setSubmitError(
+          error instanceof Error
+            ? error.message
+            : "Unable to update Hagen’s run.",
+        );
     }
   }
 
@@ -137,7 +171,13 @@ export function HagenQuickPanel({
   const run = runState?.run ?? null;
   const output = run?.validatedOutput ?? null;
   const proposal = runState?.proposals?.[0] ?? null;
-  const isWaiting = run != null && run.status !== "paused_credential" && !TERMINAL_STATUSES.has(run.status);
+  useFocusRevalidation(() => {
+    if (run) void pollRun(run.id);
+  }, proposal?.status === "pending");
+  const isWaiting =
+    run != null &&
+    run.status !== "paused_credential" &&
+    !TERMINAL_STATUSES.has(run.status);
 
   return (
     <section
@@ -159,7 +199,7 @@ export function HagenQuickPanel({
             <button
               type="button"
               onClick={handleResetThread}
-              className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant hover:text-on-surface"
+              className="inline-flex items-center gap-1 text-xs text-on-surface-variant hover:text-on-surface"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               <span>New topic</span>
@@ -167,22 +207,12 @@ export function HagenQuickPanel({
           )}
           <Link
             href="/hagen"
-            className="text-[12px] font-medium text-primary hover:underline underline-offset-4"
+            className="text-xs font-medium text-primary hover:underline underline-offset-4"
           >
             Full briefing →
           </Link>
         </div>
       </div>
-
-      <p className="text-[13px] text-on-surface-variant">
-        Ask about your week, simulate freeing a day, log a chapter, or edit
-        lecture &amp; problem counts (for example:{" "}
-        <span className="italic">
-          &ldquo;For Engineering Mechanics Part 1, set 38 lectures and 40
-          problems&rdquo;
-        </span>
-        ).
-      </p>
 
       <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
         <input
@@ -191,12 +221,12 @@ export function HagenQuickPanel({
           onChange={(e) => setPromptText(e.target.value)}
           placeholder="Ask Hagen or tell him what to update…"
           aria-label="Ask Hagen"
-          className="flex-1 min-w-0 rounded border border-outline-variant bg-surface px-3.5 py-2.5 text-[14px] text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary"
+          className="flex-1 min-w-0 rounded border border-outline-variant bg-surface px-3.5 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary"
         />
         <button
           type="submit"
           disabled={submitting || !promptText.trim()}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded bg-primary text-on-primary text-[13px] font-medium hover:opacity-95 disabled:opacity-50 shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded bg-primary text-on-primary text-sm font-medium hover:opacity-95 disabled:opacity-50 shrink-0"
         >
           {submitting ? (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -214,7 +244,7 @@ export function HagenQuickPanel({
               key={q}
               type="button"
               onClick={() => void submitPrompt(q)}
-              className="px-2.5 py-1 rounded border border-outline-variant bg-surface text-[12px] text-on-surface-variant hover:text-on-surface hover:border-primary/60 transition-colors"
+              className="px-2.5 py-1 rounded border border-outline-variant bg-surface text-xs text-on-surface-variant hover:text-on-surface hover:border-primary/60 transition-colors"
             >
               {q}
             </button>
@@ -223,24 +253,19 @@ export function HagenQuickPanel({
       )}
 
       {submitError && (
-        <div className="rounded border border-outline-variant bg-surface p-3 text-[13px] text-on-surface">
+        <div className="rounded border border-outline-variant bg-surface p-3 text-sm text-on-surface">
           {submitError}
         </div>
       )}
 
       {run && (
-        <div className="rounded border border-outline-variant bg-surface p-4 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <span className="font-medium text-on-surface truncate">
-              &ldquo;{run.originalRequest}&rdquo;
-            </span>
-            <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant capitalize">
-              {run.status.replace(/_/g, " ")}
-            </span>
-          </div>
+        <div className="border-t border-outline-variant pt-3 flex flex-col gap-2">
+          <p className="text-xs font-medium text-on-surface">
+            &ldquo;{run.originalRequest}&rdquo;
+          </p>
 
           {isWaiting && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
               <span className="inline-flex items-center gap-1.5">
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                 {run.status === "retry_wait"
@@ -261,7 +286,7 @@ export function HagenQuickPanel({
           )}
 
           {run.status === "paused_credential" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
               <span>Paused on Gemini configuration.</span>
               <button
                 type="button"
@@ -275,49 +300,54 @@ export function HagenQuickPanel({
           )}
 
           {run.status === "failed" && (
-            <p className="text-[13px] text-on-surface">
+            <p className="text-sm text-on-surface">
               {run.sanitizedError ?? "Hagen could not complete this request."}
             </p>
           )}
-          {run.status === "cancelled" && run.lastStep === "superseded" && (
-            <p className="text-[13px] text-on-surface">{run.sanitizedError}</p>
+          {run.status === "cancelled" && (
+            <p className="text-sm text-on-surface">
+              {run.lastStep === "superseded" ? run.sanitizedError : "Stopped."}
+            </p>
           )}
 
           {output?.needsClarification && output.clarificationQuestion && (
-            <p className="text-[14px] text-on-surface">
+            <p className="text-sm text-on-surface">
               {output.clarificationQuestion}
             </p>
           )}
 
-          {!output?.needsClarification && output?.summary && (
-            <div className="flex flex-col gap-2">
-              <p className="text-[14px] leading-[21px] text-on-surface whitespace-pre-line">
-                {output.summary}
-              </p>
-              {output.recommendation && (
-                <p className="text-[12px] text-on-surface-variant">
-                  Next: {output.recommendation}
+          {!output?.needsClarification &&
+            (proposal ? output?.verifiedSummary : output?.summary) && (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm leading-[21px] text-on-surface whitespace-pre-line">
+                  {proposal ? output?.verifiedSummary : output?.summary}
                 </p>
-              )}
-              {output.undoAction?.type === "undo_ce_study_sessions" && !output.undoAction.undone && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => void handleUndo()}
-                    disabled={undoing}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant text-[12px] font-medium text-on-surface hover:bg-surface-container"
-                  >
-                    {undoing ? "Undoing…" : "Undo"}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                {!proposal && output?.recommendation && (
+                  <p className="text-xs text-on-surface-variant">
+                    Next: {output.recommendation}
+                  </p>
+                )}
+                {output?.undoAction?.type === "undo_ce_study_sessions" &&
+                  !output.undoAction.undone && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => void handleUndo()}
+                        disabled={undoing}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container"
+                      >
+                        {undoing ? "Undoing…" : "Undo"}
+                      </button>
+                    </div>
+                  )}
+              </div>
+            )}
 
           {proposal && (
             <HagenPlanReview
+              key={proposal.id}
               proposal={proposal}
-              onApproved={async () => {
+              onResolved={async () => {
                 await pollRun(run.id);
                 onMutationComplete?.();
               }}

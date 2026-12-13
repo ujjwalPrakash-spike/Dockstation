@@ -341,12 +341,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               {dateLabel}
             </span>
           </div>
-          <Link
+          {pathname !== "/" && <Link
             href="/hagen"
             className="text-[13px] leading-[18px] font-medium text-on-surface underline decoration-outline-variant underline-offset-4 hover:decoration-primary"
           >
             Ask Hagen about your week
-          </Link>
+          </Link>}
         </header>
 
         {pathname === "/hagen" ? (

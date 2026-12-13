@@ -1,235 +1,299 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import {
   ApiError,
   approveHagenProposal,
+  getHagenProposal,
   type HagenOptionSummary,
   type HagenProposalDetail,
 } from "@/lib/api";
-import { formatIsoDate } from "@/lib/format";
+import { formatIsoDate, formatShortDateRange } from "@/lib/format";
 
-interface HagenPlanReviewProps {
-  proposal: HagenProposalDetail;
-  onApproved: () => Promise<void> | void;
-  onRequestFreshPreview: () => void;
-  onUnauthorized: () => void;
+const secondaryButton =
+  "inline-flex items-center px-4 py-2.5 rounded border border-outline-variant bg-surface text-xs font-medium text-on-surface hover:bg-surface-container disabled:opacity-50";
+const primaryButton =
+  "inline-flex items-center px-4 py-2.5 rounded bg-primary text-xs font-medium text-on-primary hover:opacity-95 disabled:opacity-50";
+
+export function OptionFacts({ option }: { option: HagenOptionSummary }) {
+  return (
+    <div className="space-y-1.5 text-xs leading-5 text-on-surface-variant">
+      {option.explanation && <p>{option.explanation}</p>}
+      {!!option.placementDays?.length && (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            {option.placementDays.reduce(
+              (count, day) => count + day.questions.length,
+              0,
+            )}{" "}
+            scheduled questions
+          </summary>
+          <ul className="space-y-1">
+            {option.placementDays.map((day) => (
+              <li key={day.date}>
+                {formatIsoDate(day.date)} · {day.questions.join(", ")}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {!!option.capacityIncreases?.length && (
+        <div>
+          <p className="font-medium">Extra study time</p>
+          <ul className="space-y-1">
+            {option.capacityIncreases.map((day) => (
+              <li key={day.date}>
+                {formatIsoDate(day.date)} · {day.previousCapacityUnits} →{" "}
+                {day.capacityUnits} study days
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {option.chapterSchedule && (
+        <dl>
+          <div>
+            <dt className="inline">Previous deadline</dt>{" "}
+            <dd className="inline font-medium">
+              {formatIsoDate(option.chapterSchedule.previousDeadline)}
+            </dd>
+          </div>
+          <div>
+            <dt className="inline">
+              {option.chapterSchedule.approvedDeadline
+                ? "Proposed deadline"
+                : "Finish by"}
+            </dt>{" "}
+            <dd className="inline font-medium">
+              {formatIsoDate(
+                option.chapterSchedule.approvedDeadline ??
+                  option.chapterSchedule.requestedDeadline,
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="inline">Forecast finish</dt>{" "}
+            <dd className="inline font-medium">
+              {formatIsoDate(option.chapterSchedule.forecastFinish)}
+            </dd>
+          </div>
+        </dl>
+      )}
+      <p className="tabular-nums">
+        Buffer{" "}
+        {option.bufferDaysBefore == null
+          ? ""
+          : `${option.bufferDaysBefore}d → `}
+        {option.remainingBufferDays ?? "—"}d · {option.bufferDaysConsumed ?? 0}d
+        used
+      </p>
+      {!!option.datesFreed?.length && (
+        <p>Dates freed {option.datesFreed.map(formatIsoDate).join(", ")}</p>
+      )}
+      {!!option.openedDates?.length && (
+        <p>
+          Reopen for study{" "}
+          {option.openedDates
+            .map(
+              ({ date, capacityUnits }) =>
+                `${formatIsoDate(date)} (${capacityUnits === 0.5 ? "half day" : "full day"})`,
+            )
+            .join(", ")}
+        </p>
+      )}
+      {option.movedMilestones?.length ? (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            {option.movedMilestones.length} milestone{" "}
+            {option.movedMilestones.length === 1 ? "change" : "changes"}
+          </summary>
+          <ul className="mt-1 space-y-1">
+            {option.movedMilestones.map((move) => (
+              <li key={move.code}>
+                {move.title && `${move.title} · `}
+                {formatIsoDate(move.fromDue)} → {formatIsoDate(move.toDue)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : (
+        !option.placementDays?.length && <p>No milestones move.</p>
+      )}
+      {!!option.protectedConflicts?.length && (
+        <p className="text-error">{option.protectedConflicts.join(" ")}</p>
+      )}
+    </div>
+  );
+}
+
+function proposalLabel(option: HagenOptionSummary) {
+  const days = option.placementDays;
+  if (days?.length) {
+    const count = days[0].questions.length;
+    if (days.every((day) => day.questions.length === count)) {
+      return `${count} ${count === 1 ? "question" : "questions"}/day, ${formatShortDateRange(days[0].date, days[days.length - 1].date)}`;
+    }
+  }
+  return option.label.replace(/\d{4}-\d{2}-\d{2}/g, (date) =>
+    formatIsoDate(date),
+  );
 }
 
 export function HagenPlanReview({
   proposal,
-  onApproved,
+  initialSelection,
+  onResolved,
   onRequestFreshPreview,
   onUnauthorized,
-}: HagenPlanReviewProps) {
-  const [busyOptionId, setBusyOptionId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [staleMessage, setStaleMessage] = useState<string | null>(null);
-  const [approvedNotice, setApprovedNotice] = useState<string | null>(null);
-  const idempotencyKeysRef = useRef<Record<string, string>>({});
+}: {
+  proposal: HagenProposalDetail;
+  initialSelection?: string;
+  onResolved: () => Promise<unknown> | void;
+  onRequestFreshPreview: () => void;
+  onUnauthorized: () => void;
+}) {
+  const [resolved, setResolved] = useState<HagenProposalDetail | null>(null);
+  const [selected, setSelected] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  const keys = useRef(new Map<string, string>());
+  const live =
+    proposal.status === "pending" ? (resolved ?? proposal) : proposal;
+  const options = live.options.filter(
+    (option) => option.kind === "apply_schedule",
+  );
+  const choice =
+    options.length === 1
+      ? options[0]
+      : options.find(
+          (option) => option.optionId === (selected ?? initialSelection),
+        );
+  const outdated = live.status === "stale" || live.status === "superseded";
 
-  function getOptionKey(optionId: string): string {
-    const key = `${proposal.id}:${optionId}`;
-    if (!idempotencyKeysRef.current[key]) {
-      idempotencyKeysRef.current[key] = crypto.randomUUID();
-    }
-    return idempotencyKeysRef.current[key];
-  }
-
-  async function handleSelectOption(opt: HagenOptionSummary) {
-    setBusyOptionId(opt.optionId);
-    setError(null);
-    setStaleMessage(null);
-    setApprovedNotice(null);
+  async function resolve(optionId: string, reason: string) {
+    if (inFlight.current || live.status !== "pending") return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    const idempotencyKey = keys.current.get(optionId) ?? crypto.randomUUID();
+    keys.current.set(optionId, idempotencyKey);
     try {
-      await approveHagenProposal(proposal.id, {
-        optionId: opt.optionId,
-        idempotencyKey: getOptionKey(opt.optionId),
-        approvalReason: opt.label,
+      const result = await approveHagenProposal(live.id, {
+        optionId,
+        idempotencyKey,
+        approvalReason: reason,
       });
-      setApprovedNotice(
-        opt.kind === "keep_current"
-          ? "Kept current plan; proposal dismissed."
-          : `Approved: ${opt.label}. Calendar and Weekly Review refreshed.`,
-      );
-      await onApproved();
+      if (result.proposal) {
+        const { status, selectedOptionId } = result.proposal;
+        // Keep the options from the preview even when an older server returns an unformatted record.
+        setResolved({ ...live, status, selectedOptionId });
+      }
+      await onResolved();
     } catch (err) {
       if (err instanceof ApiError && err.code === "unauthorized") {
         onUnauthorized();
-        return;
-      }
-      if (err instanceof ApiError && err.code === "conflict") {
-        setStaleMessage(
-          `This proposal is stale because plan facts changed since it was previewed (${err.message}). Request a fresh preview to see updated dates and slack.`,
+      } else {
+        if (err instanceof ApiError && err.status === 409) {
+          const latest = await getHagenProposal(live.id).catch(() => null);
+          if (latest) setResolved(latest);
+        }
+        setError(
+          err instanceof Error ? err.message : "Could not update the proposal.",
         );
-        return;
       }
-      setError(
-        err instanceof Error ? err.message : "Failed to apply proposal option.",
-      );
     } finally {
-      setBusyOptionId(null);
+      inFlight.current = false;
+      setBusy(false);
     }
   }
 
-  const isResolved =
-    proposal.status === "approved" || proposal.status === "dismissed";
+  if (live.status === "applied") {
+    const applied = options.find(
+      (opt) => opt.optionId === live.selectedOptionId,
+    );
+    return (
+      <p role="status" className="text-sm font-medium">
+        Applied{applied && `: ${proposalLabel(applied)}`}
+      </p>
+    );
+  }
+  if (live.status === "dismissed")
+    return (
+      <p role="status" className="text-sm">
+        Proposal dismissed.
+      </p>
+    );
 
   return (
-    <section
-      aria-labelledby="plan-review-heading"
-      className="rounded border border-outline-variant bg-surface p-5 flex flex-col gap-4"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-outline-variant">
-        <div>
-          <p className="text-[12px] text-on-surface-variant">
-            Plan Review · Proposal {proposal.status}
-          </p>
-          <h2
-            id="plan-review-heading"
-            className="font-display text-[28px] leading-[1.12] text-on-surface"
-          >
-            Compare schedule options
-          </h2>
-        </div>
-        {proposal.selectedOptionId && (
-          <span className="text-[12px] font-medium text-on-surface">
-            Selected: {proposal.selectedOptionId}
-          </span>
-        )}
-      </div>
-
-      {approvedNotice && (
-        <div
-          role="status"
-          className="rounded border border-primary bg-surface-container/60 p-3 text-[13px] text-on-surface flex items-center gap-2"
-        >
-          <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-          <span>{approvedNotice}</span>
-        </div>
+    <section aria-label="Schedule proposal" className="space-y-2 text-sm">
+      {error && (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
       )}
-
-      {staleMessage && (
-        <div
-          role="alert"
-          className="rounded border border-primary bg-surface-container p-4 flex flex-col gap-3 text-[13px] text-on-surface"
-        >
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{staleMessage}</span>
-          </div>
+      {outdated ? (
+        <>
+          <p>This proposal is out of date.</p>
           <button
             type="button"
+            className={secondaryButton}
             onClick={onRequestFreshPreview}
-            className="w-fit inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary text-[12px] font-medium"
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
-            <span>Request fresh preview</span>
+            Request fresh preview
           </button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded border border-outline-variant bg-surface-container p-3 text-[13px] text-on-surface"
-        >
-          {error}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {proposal.options.map((opt) => {
-          const isKeep = opt.kind === "keep_current";
-          return (
+        </>
+      ) : live.status === "pending" ? (
+        <>
+          {options.length > 1 && (
+            <p className="font-medium">Compare schedule options</p>
+          )}
+          {options.map((option) => (
             <div
-              key={opt.optionId}
-              className={`rounded p-4 flex flex-col justify-between gap-4 border ${
-                isKeep
-                  ? "border-outline-variant bg-surface-container/25"
-                  : "border-primary bg-surface-container/50"
-              }`}
+              key={option.optionId}
+              className="space-y-1 border-b border-outline-variant/60 pb-2"
             >
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[11px] font-medium text-on-surface-variant uppercase">
-                      {isKeep ? "No change" : "Schedule alternative"}
-                    </span>
-                    <h3 className="font-display text-[22px] leading-[1.15] text-on-surface mt-0.5">
-                      {opt.label}
-                    </h3>
-                  </div>
-                  <span className="text-[12px] font-medium text-on-surface tabular-nums shrink-0">
-                    {opt.remainingBufferDays} buffer day
-                    {opt.remainingBufferDays === 1 ? "" : "s"} left
-                  </span>
-                </div>
-
-                {opt.datesFreed.length > 0 && (
-                  <p className="text-[13px] text-on-surface tabular-nums">
-                    Dates freed:{" "}
-                    {opt.datesFreed.map((d) => formatIsoDate(d)).join(", ")}
-                  </p>
-                )}
-
-                <p className="text-[12px] text-on-surface-variant tabular-nums">
-                  Buffer consumed: {opt.bufferDaysConsumed}d · Remaining slack:{" "}
-                  {opt.remainingBufferDays}d
-                </p>
-
-                {opt.movedMilestones.length > 0 ? (
-                  <div className="pt-2 border-t border-outline-variant/60 flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-on-surface-variant">
-                      Downstream milestones moved
-                    </span>
-                    {opt.movedMilestones.map((m) => (
-                      <div
-                        key={m.code}
-                        className="text-[12px] text-on-surface tabular-nums"
-                      >
-                        {m.title && `${m.title} · `}{formatIsoDate(m.fromDue)} →{" "}
-                        <span className="font-medium">
-                          {formatIsoDate(m.toDue)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[12px] text-on-surface-variant">
-                    No milestones move.
-                  </p>
-                )}
-
-                {opt.protectedConflicts.length > 0 && (
-                  <div className="rounded border border-primary/60 bg-surface p-2.5 text-[12px] text-on-surface">
-                    <strong>Protected target impact:</strong>{" "}
-                    {opt.protectedConflicts.join(" ")}
-                  </div>
-                )}
-              </div>
-
+              <p className="font-medium">{proposalLabel(option)}</p>
+              <OptionFacts option={option} />
+              {options.length > 1 && (
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  disabled={busy}
+                  aria-pressed={choice?.optionId === option.optionId}
+                  onClick={() => setSelected(option.optionId)}
+                >
+                  {choice?.optionId === option.optionId ? "Selected" : "Select"}
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            {choice && (
               <button
                 type="button"
-                disabled={busyOptionId !== null || isResolved}
-                onClick={() => void handleSelectOption(opt)}
-                className={`w-full sm:w-fit px-4 py-2.5 rounded text-[13px] font-medium disabled:opacity-55 ${
-                  isKeep
-                    ? "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container"
-                    : "bg-primary text-on-primary"
-                }`}
+                className={primaryButton}
+                disabled={busy}
+                onClick={() => void resolve(choice.optionId, choice.label)}
               >
-                {busyOptionId === opt.optionId
-                  ? "Applying..."
-                  : isKeep
-                    ? "Keep current plan"
-                    : opt.label}
+                {busy ? "Working…" : "Apply"}
               </button>
-            </div>
-          );
-        })}
-      </div>
+            )}
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={busy}
+              onClick={() =>
+                void resolve("dismiss", "Keep the current schedule")
+              }
+            >
+              Dismiss
+            </button>
+          </div>
+        </>
+      ) : (
+        <p>Proposal unavailable.</p>
+      )}
     </section>
   );
 }

@@ -27,7 +27,8 @@ export function formatIsoDate(isoDate: string | null | undefined): string {
   const utc = new Date(Date.UTC(year, month - 1, day));
   const weekday = SHORT_WEEKDAYS[utc.getUTCDay()];
   const monthLabel = SHORT_MONTHS[month - 1];
-  return `${weekday}, ${day} ${monthLabel}`;
+  const currentYear = getTodayKolkataIso().slice(0, 4);
+  return `${weekday}, ${day} ${monthLabel}${match[1] === currentYear ? "" : ` ${year}`}`;
 }
 
 export function addDaysIso(isoDate: string, deltaDays: number): string {
@@ -39,13 +40,24 @@ export function addDaysIso(isoDate: string, deltaDays: number): string {
   return utc.toISOString().slice(0, 10);
 }
 
+export function formatShortDateRange(from: string, to: string): string {
+  const start = formatIsoDate(from).replace(/^\w+, /, "");
+  const end = formatIsoDate(to).replace(/^\w+, /, "");
+  if (from === to) return start;
+  if (from.slice(0, 7) === to.slice(0, 7))
+    return `${Number(from.slice(8, 10))}–${end}`;
+  return `${start}–${end}`;
+}
+
+const kolkataDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function getTodayKolkataIso(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  return kolkataDateFormatter.format(now);
 }
 
 export function getMondayOfWeekIso(isoDate: string): string {

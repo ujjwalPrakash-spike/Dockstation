@@ -190,7 +190,8 @@ export interface WeeklyReviewResponse {
     stillOpenOverdue?: Array<{
       code?: string;
       title?: string;
-      dueDate?: string;
+      dueDate?: string | null;
+      workspace?: string | null;
     }>;
     completedLate?: Array<{
       code?: string;
@@ -237,11 +238,11 @@ export interface CalendarDay {
     allocatedUnits: number;
   }>;
   socialItems: Array<{
-    id: string;
+    planId: string;
     personName?: string;
     description: string;
     kind: string;
-    state: string;
+    label: string;
   }>;
 }
 
@@ -328,6 +329,7 @@ export interface HagenOptionSummary {
     capacityUnits: number;
   }[];
   bufferDaysConsumed: number;
+  bufferDaysBefore?: number;
   remainingBufferDays: number;
   protectedConflicts: string[];
   chapterSchedule?: {
@@ -418,6 +420,7 @@ export interface HagenRunRecord {
   }>;
   validatedOutput: {
     summary?: string;
+    verifiedSummary?: string;
     recommendation?: string;
     receipts?: HagenReceipt[];
     approvalReceipt?: HagenReceipt;

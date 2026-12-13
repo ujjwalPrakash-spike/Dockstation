@@ -809,7 +809,7 @@ export function SocialLifeView() {
                       Study cap: {day.capacityUnits}u ({day.remainingUnits}u free)
                     </span>
                     {day.socialItems.map((s) => (
-                      <span key={s.id} className="text-on-surface truncate">
+                      <span key={s.planId} className="text-on-surface truncate">
                         • {s.description}
                       </span>
                     ))}
