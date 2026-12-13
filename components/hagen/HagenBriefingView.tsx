@@ -826,20 +826,22 @@ export function HagenBriefingView() {
                 </p>
               )}
             </div>
+            {jumpVisible && turns.length > 0 && (
+              <div className="pointer-events-none sticky bottom-0 z-10 h-0">
+                <button
+                  type="button"
+                  className="hagen-control pointer-events-auto absolute bottom-2 left-1/2 -translate-x-1/2 border border-outline-variant bg-surface shadow-sm"
+                  onClick={() => {
+                    const element = transcript.current;
+                    if (element) element.scrollTop = element.scrollHeight;
+                  }}
+                >
+                  <ArrowDown size={14} aria-hidden />
+                  Latest
+                </button>
+              </div>
+            )}
           </div>
-          {jumpVisible && turns.length > 0 && (
-            <button
-              type="button"
-              className="hagen-control absolute bottom-2 left-1/2 -translate-x-1/2 border border-outline-variant bg-surface shadow-sm"
-              onClick={() => {
-                const element = transcript.current;
-                if (element) element.scrollTop = element.scrollHeight;
-              }}
-            >
-              <ArrowDown size={14} aria-hidden />
-              Latest
-            </button>
-          )}
         </div>
 
         <div className="shrink-0 border-t border-outline-variant/70 bg-surface px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5">
