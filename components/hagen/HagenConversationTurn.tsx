@@ -58,6 +58,34 @@ export function hagenStatus(run?: Run) {
   return "Ready";
 }
 
+function bindHorizontalScroll(element: HTMLElement | null) {
+  if (!element) return;
+  const transcript = element.closest<HTMLElement>("[data-hagen-transcript]");
+  if (!transcript) return;
+
+  const scrollTranscript = (event: WheelEvent) => {
+    const mode = event.deltaMode;
+    if (
+      !event.cancelable ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      Math.abs(event.deltaY) <= Math.abs(event.deltaX)
+    )
+      return;
+    event.preventDefault();
+    const unit =
+      mode === WheelEvent.DOM_DELTA_LINE
+        ? Number.parseFloat(getComputedStyle(transcript).lineHeight) || 16
+        : mode === WheelEvent.DOM_DELTA_PAGE
+          ? transcript.clientHeight
+          : 1;
+    transcript.scrollTop += event.deltaY * unit;
+  };
+
+  element.addEventListener("wheel", scrollTranscript, { passive: false });
+  return () => element.removeEventListener("wheel", scrollTranscript);
+}
+
 function ResponseMarkdown({ text }: { text: string }) {
   return (
     <div className="hagen-prose min-w-0 break-words text-[14px] leading-7">
@@ -65,8 +93,17 @@ function ResponseMarkdown({ text }: { text: string }) {
         skipHtml
         remarkPlugins={[remarkGfm]}
         components={{
+          pre: ({ children }) => (
+            <pre ref={bindHorizontalScroll} tabIndex={0}>
+              {children}
+            </pre>
+          ),
           table: ({ children }) => (
-            <div className="max-w-full overflow-x-auto" tabIndex={0}>
+            <div
+              ref={bindHorizontalScroll}
+              className="max-w-full overflow-x-auto"
+              tabIndex={0}
+            >
               <table>{children}</table>
             </div>
           ),
@@ -162,7 +199,8 @@ function Receipt({ value }: { value: HagenReceipt }) {
         <ChevronDown size={13} className="ml-auto" aria-hidden />
       </summary>
       <div
-        className="mt-2 min-w-0 overflow-auto text-xs"
+        ref={bindHorizontalScroll}
+        className="mt-2 min-w-0 overflow-x-auto text-xs"
         tabIndex={rows.length ? 0 : undefined}
       >
         {rows.length > 0 && (

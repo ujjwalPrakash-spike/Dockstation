@@ -740,6 +740,7 @@ export function HagenBriefingView() {
             ref={transcript}
             role="region"
             aria-label="Conversation"
+            data-hagen-transcript
             tabIndex={0}
             className="min-w-0 flex-1 overflow-y-auto overscroll-y-none px-3 py-5 sm:px-6 lg:py-8"
             onWheel={(event) => {
