@@ -255,6 +255,19 @@ function OptionFacts({ option }: { option: HagenOptionSummary }) {
           ))}
         </ul>
       )}
+      {!!option.capacityIncreases?.length && (
+        <div>
+          <p className="font-medium">Extra study time</p>
+          <ul className="space-y-1">
+            {option.capacityIncreases.map((day) => (
+              <li key={day.date}>
+                {formatIsoDate(day.date)} · {day.previousCapacityUnits} →{" "}
+                {day.capacityUnits} study days
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {option.chapterSchedule && (
         <dl>
           <div><dt className="inline">Previous deadline</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.previousDeadline)}</dd></div>

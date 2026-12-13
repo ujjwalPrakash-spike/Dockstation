@@ -322,6 +322,11 @@ export interface HagenOptionSummary {
   datesFreed: string[];
   openedDates?: { date: string; capacityUnits: number }[];
   placementDays?: { date: string; questions: string[] }[];
+  capacityIncreases?: {
+    date: string;
+    previousCapacityUnits: number;
+    capacityUnits: number;
+  }[];
   bufferDaysConsumed: number;
   remainingBufferDays: number;
   protectedConflicts: string[];
