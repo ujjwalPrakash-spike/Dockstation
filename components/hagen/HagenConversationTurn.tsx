@@ -19,6 +19,7 @@ type Run = HagenRunStatusResponse["run"];
 type Change = HagenReceipt["affectedRecords"][number];
 
 const toolLabels: Record<string, string> = {
+  schedule_placement_cadence: "Planning daily placement questions",
   find_chapters: "Finding CE chapters",
   get_chapter: "Inspecting chapter resources",
   get_ce_focus: "Reading current CE progress",
@@ -247,6 +248,13 @@ function OptionFacts({ option }: { option: HagenOptionSummary }) {
   return (
     <div className="space-y-1.5 text-xs leading-5 text-on-surface-variant">
       {option.explanation && <p>{option.explanation}</p>}
+      {!!option.placementDays?.length && (
+        <ul className="space-y-1">
+          {option.placementDays.map((day) => (
+            <li key={day.date}>{formatIsoDate(day.date)} · {day.questions.join(", ")}</li>
+          ))}
+        </ul>
+      )}
       {option.chapterSchedule && (
         <dl>
           <div><dt className="inline">Previous deadline</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.previousDeadline)}</dd></div>

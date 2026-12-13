@@ -43,9 +43,9 @@ function purposeBadge(day: CalendarDay): string {
     case "contingency":
       return "Buffer day";
     case "unavailable":
-      return "Unavailable";
+      return "Open day";
     default:
-      return "Study day";
+      return day.items.length ? "Study day" : "Open day";
   }
 }
 
