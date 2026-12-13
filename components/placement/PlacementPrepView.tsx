@@ -400,14 +400,14 @@ export function PlacementPrepView() {
                 <div className="flex flex-col gap-1">
                   <p className="text-[12px] text-on-surface-variant">
                     {summary.nextProblem
-                      ? `${summary.nextProblem.problemCode} · ${summary.nextProblem.section}`
+                      ? summary.nextProblem.section
                       : sheetDetail.sheet.sourceLabel}
                   </p>
                   <h1
                     id="pp-problem-heading"
                     className="font-display text-[36px] leading-[1.08] lg:text-[48px] lg:leading-[1.05] text-on-surface"
                   >
-                    {summary.nextProblem?.title ?? "Sheet complete"}
+                    {summary.nextProblem?.title ?? (summary.remainingProblems ? "Choose a problem to practise" : "Sheet complete")}
                   </h1>
                 </div>
 
@@ -683,9 +683,7 @@ export function PlacementPrepView() {
                     >
                       <div>
                         <span className="font-medium text-on-surface">
-                          {prob
-                            ? `${prob.problemCode} · ${prob.title}`
-                            : att.problemId}
+                          {prob?.title ?? "Practice entry"}
                         </span>
                         <div className="text-[12px] text-on-surface-variant tabular-nums">
                           {formatIsoDate(att.actualDate)} ·{" "}
@@ -695,7 +693,7 @@ export function PlacementPrepView() {
                       </div>
                       <div className="flex items-center gap-2">
                         <select
-                          aria-label={`Correct outcome for ${prob?.problemCode ?? att.id}`}
+                          aria-label={`Correct outcome for ${prob?.title ?? "practice entry"}`}
                           disabled={correctingId === att.id}
                           value={att.outcome}
                           onChange={(e) =>

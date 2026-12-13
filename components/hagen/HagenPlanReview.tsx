@@ -189,7 +189,7 @@ export function HagenPlanReview({
                         key={m.code}
                         className="text-[12px] text-on-surface tabular-nums"
                       >
-                        {m.code}: {formatIsoDate(m.fromDue)} →{" "}
+                        {m.title && `${m.title} · `}{formatIsoDate(m.fromDue)} →{" "}
                         <span className="font-medium">
                           {formatIsoDate(m.toDue)}
                         </span>

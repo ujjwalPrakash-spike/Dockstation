@@ -241,8 +241,7 @@ export function CeOverviewView() {
                   >
                     <div className="flex flex-col gap-1">
                       <span className="text-[11px] font-medium text-on-surface-variant">
-                        Current chapter · {currentChapter.code} ·{" "}
-                        {currentChapter.subject}
+                        Current chapter
                       </span>
                       <h3 className="font-display text-[24px] leading-[1.15] text-on-surface">
                         {currentChapter.title}
@@ -350,11 +349,6 @@ export function CeOverviewView() {
                   >
                     <div className="flex flex-col gap-1">
                       <div className="flex flex-wrap items-center gap-2 text-[12px] text-on-surface-variant">
-                        <span className="font-medium text-on-surface">
-                          {ch.code}
-                        </span>
-                        <span>· {ch.subject}</span>
-                        <span>· Pass {ch.currentPass}</span>
                         {ch.pendingRevisionCount > 0 && (
                           <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface font-medium">
                             {ch.pendingRevisionCount} pending revision
@@ -421,7 +415,7 @@ export function CeOverviewView() {
                           key={`${d.date}-${item.milestoneId}`}
                           className="text-[12px] text-on-surface-variant"
                         >
-                          {item.code}: {item.title} ({item.status})
+                          {item.title} ({item.status.replaceAll("_", " ")})
                         </span>
                       ))}
                     </div>

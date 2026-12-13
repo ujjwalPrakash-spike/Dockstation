@@ -192,21 +192,12 @@ export function CeChaptersRevisionView() {
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-outline-variant">
                   <div className="flex flex-col gap-1">
-                    <div className="text-[12px] text-on-surface-variant">
-                      <span className="font-medium text-on-surface">
-                        {ch.code}
-                      </span>{" "}
-                      · {ch.subject} · Pass {ch.currentPass}
-                    </div>
                     <h2
                       id={`ch-${ch.id}`}
                       className="font-display text-[28px] leading-[1.12] text-on-surface"
                     >
                       {ch.title}
                     </h2>
-                    <p className="text-[13px] text-on-surface-variant">
-                      {ch.syllabusScope}
-                    </p>
                   </div>
 
                   <Link

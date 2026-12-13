@@ -15,6 +15,7 @@ import {
   getCeChapterDetail,
   getPlanCompare,
   getWeeklyReview,
+  updateCeConfidence,
   type CeChapterDetail,
   type CeSession,
   type CeSessionMutationResponse,
@@ -54,6 +55,9 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
   const [intervalDays, setIntervalDays] = useState("3");
   const [completing, setCompleting] = useState(false);
   const [completeFeedback, setCompleteFeedback] = useState<string | null>(null);
+  const [confidenceDraft, setConfidenceDraft] = useState<number | null>(null);
+  const [savingConfidence, setSavingConfidence] = useState(false);
+  const [confidenceError, setConfidenceError] = useState<string | null>(null);
 
   const loadDetail = useCallback(
     async (silent = false) => {
@@ -121,6 +125,24 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
     },
     [chapterId, markExpired],
   );
+
+  async function saveConfidence(value: number) {
+    setSavingConfidence(true);
+    setConfidenceError(null);
+    try {
+      const result = await updateCeConfidence(chapterId, value);
+      setChapter((previous) =>
+        previous ? { ...previous, manualConfidence: result.manualConfidence } : previous,
+      );
+      setConfidenceDraft(null);
+      void loadDetail(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "unauthorized") markExpired();
+      else setConfidenceError(err instanceof Error ? err.message : "Could not save confidence.");
+    } finally {
+      setSavingConfidence(false);
+    }
+  }
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -244,21 +266,15 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
           <section className="flex flex-col gap-4 pb-6 border-b border-outline-variant">
             <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
               <div className="flex flex-col gap-1.5">
-                <p className="text-[13px] font-medium text-on-surface-variant">
-                  {chapter.code} · {chapter.subject} · Pass {chapter.currentPass}
-                </p>
                 <h1 className="font-display text-[36px] leading-[1.08] lg:text-[46px] text-on-surface">
                   {chapter.title}
                 </h1>
-                <p className="text-[14px] text-on-surface-variant max-w-2xl">
-                  {chapter.syllabusScope}
-                </p>
-                <p className="text-[12px] text-on-surface-variant">
-                  Source: {chapter.sourceReference}
-                  {!chapter.isVerifiedCurriculum
-                    ? " (unverified fixture curriculum)"
-                    : ""}
-                </p>
+                {chapter.syllabusScope && (
+                  <details className="text-sm text-on-surface-variant">
+                    <summary className="cursor-pointer">Syllabus details</summary>
+                    <p className="mt-2 max-w-2xl">{chapter.syllabusScope}</p>
+                  </details>
+                )}
               </div>
 
               <button
@@ -308,13 +324,32 @@ export function CeChapterDetailView({ chapterId }: CeChapterDetailViewProps) {
               </div>
               <div>
                 <div className="text-[11px] text-on-surface-variant">
-                  My confidence (self-rating)
+                  Confidence
                 </div>
                 <div className="font-medium text-on-surface mt-0.5">
                   {chapter.manualConfidence != null
-                    ? `My confidence · ${chapter.manualConfidence}/5`
+                    ? `${chapter.manualConfidence}/5`
                     : "Unrated"}
                 </div>
+                {confidenceDraft === null ? (
+                  <button type="button" className="mt-1 underline" onClick={() => setConfidenceDraft(chapter.manualConfidence ?? 3)}>
+                    Edit confidence
+                  </button>
+                ) : (
+                  <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!savingConfidence) void saveConfidence(confidenceDraft);
+                  }}>
+                    <select aria-label="Confidence rating" value={confidenceDraft} disabled={savingConfidence}
+                      className="rounded border border-outline-variant bg-surface p-1"
+                      onChange={(event) => setConfidenceDraft(Number(event.target.value))}>
+                      {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}/5</option>)}
+                    </select>
+                    <button type="submit" disabled={savingConfidence} className="rounded bg-primary px-2 py-1 text-on-primary">Save</button>
+                    <button type="button" disabled={savingConfidence} onClick={() => {setConfidenceDraft(null); setConfidenceError(null);}}>Cancel</button>
+                  </form>
+                )}
+                {confidenceError && <p role="alert" className="mt-1 text-xs text-error">{confidenceError}</p>}
               </div>
             </div>
           </section>

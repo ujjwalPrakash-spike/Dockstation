@@ -290,9 +290,6 @@ export function HomeView() {
                   aria-hidden="true"
                 />
               </button>
-              <span className="text-[12px] text-on-surface-variant tabular-nums">
-                {currentChapter.code}
-              </span>
             </div>
 
             {ladderOpen && (

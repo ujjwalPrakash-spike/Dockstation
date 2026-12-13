@@ -225,6 +225,10 @@ export interface CalendarDay {
   capacityUnits: number;
   usedUnits: number;
   remainingUnits: number;
+  placement?: {
+    milestoneIds: string[];
+    problems: Array<{ id: string; title: string; status: "completed" | "pending" | "overdue" }>;
+  };
   items: Array<{
     milestoneId: string;
     code: string;
@@ -319,8 +323,16 @@ export interface HagenOptionSummary {
   bufferDaysConsumed: number;
   remainingBufferDays: number;
   protectedConflicts: string[];
+  chapterSchedule?: {
+    name: string;
+    previousDeadline: string;
+    requestedDeadline: string;
+    approvedDeadline: string | null;
+    forecastFinish: string;
+  };
   movedMilestones: Array<{
     code: string;
+    title?: string;
     fromStart: string;
     fromDue: string;
     toStart: string;
@@ -387,13 +399,15 @@ export interface HagenRunRecord {
   forecasts?: Array<{
     label?: string;
     target?: string | null;
+    oldFinish?: string | null;
+    approvedDeadline?: string | null;
     newFinish?: string | null;
     daysGained?: number;
     remainingBufferDays?: number | null;
     bufferDaysConsumed?: number;
     feasible?: boolean;
     conflicts: string[];
-    movedMilestones: Array<{ code: string; fromDue: string; toDue: string }>;
+    movedMilestones: Array<{ code: string; title?: string; fromDue: string; toDue: string }>;
   }>;
   validatedOutput: {
     summary?: string;
@@ -531,6 +545,13 @@ export function getCeChapters(): Promise<CeChapterSummary[]> {
 
 export function getCeChapterDetail(chapterId: string): Promise<CeChapterDetail> {
   return apiFetch<CeChapterDetail>(`/ce/chapters/${chapterId}`);
+}
+
+export function updateCeConfidence(chapterId: string, confidence: number) {
+  return apiFetch<{ manualConfidence: number }>(`/ce/chapters/${chapterId}/confidence`, {
+    method: "PATCH",
+    body: JSON.stringify({ confidence }),
+  });
 }
 
 export function getCeReadiness(): Promise<CeReadinessResponse> {

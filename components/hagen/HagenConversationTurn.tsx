@@ -27,12 +27,15 @@ const toolLabels: Record<string, string> = {
   get_plan: "Reading the current plan",
   analyze_capacity: "Calculating available capacity",
   calculate: "Calculating from workspace data",
+  run_python: "Running isolated Python analysis",
   get_weekly_review: "Reading the weekly briefing",
   get_calendar: "Checking the calendar",
   simulate_schedule: "Simulating schedule changes",
   accelerate_ce: "Checking an earlier CE finish",
   free_dates: "Checking how to free dates",
   reorder_chapters: "Checking chapter order",
+  reschedule_chapter: "Checking the requested chapter deadline",
+  set_chapter_confidence: "Saving the chapter confidence rating",
   log_study_session: "Recording study progress",
   correct_study_session: "Correcting a study session",
   update_assignment: "Updating a study resource",
@@ -242,6 +245,13 @@ function OptionFacts({ option }: { option: HagenOptionSummary }) {
   return (
     <div className="space-y-1.5 text-xs leading-5 text-on-surface-variant">
       {option.explanation && <p>{option.explanation}</p>}
+      {option.chapterSchedule && (
+        <dl>
+          <div><dt className="inline">Previous deadline</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.previousDeadline)}</dd></div>
+          <div><dt className="inline">{option.chapterSchedule.approvedDeadline ? "Proposed deadline" : "Finish by"}</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.approvedDeadline ?? option.chapterSchedule.requestedDeadline)}</dd></div>
+          <div><dt className="inline">Forecast finish</dt>{" "}<dd className="inline font-medium">{formatIsoDate(option.chapterSchedule.forecastFinish)}</dd></div>
+        </dl>
+      )}
       <p>
         {option.bufferDaysConsumed ?? 0}d buffer used ·{" "}
         {option.remainingBufferDays ?? "—"}d remaining
@@ -258,7 +268,7 @@ function OptionFacts({ option }: { option: HagenOptionSummary }) {
           <ul className="mt-1 space-y-1">
             {option.movedMilestones.map((move) => (
               <li key={move.code}>
-                {move.code} · {formatIsoDate(move.fromDue)} →{" "}
+                {move.title && `${move.title} · `}{formatIsoDate(move.fromDue)} →{" "}
                 {formatIsoDate(move.toDue)}
               </li>
             ))}
@@ -564,11 +574,14 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
                 {forecast.target && (
                   <p>Requested finish {formatIsoDate(forecast.target)}</p>
                 )}
+                {forecast.oldFinish && (
+                  <p>Previous deadline {formatIsoDate(forecast.oldFinish)}</p>
+                )}
                 {forecast.newFinish && (
                   <p>Forecast finish {formatIsoDate(forecast.newFinish)}</p>
                 )}
-                {forecast.feasible === false && (
-                  <p>No feasible schedule under these constraints.</p>
+                {forecast.feasible === false && !forecast.conflicts.length && (
+                  <p>The requested date could not be met.</p>
                 )}
                 {forecast.remainingBufferDays != null && (
                   <p>{forecast.remainingBufferDays}d buffer remaining</p>
@@ -581,7 +594,7 @@ export const HagenConversationTurn = memo(function HagenConversationTurn({
                 ))}
                 {forecast.movedMilestones.map((move) => (
                   <p key={move.code}>
-                    {move.code} · {formatIsoDate(move.fromDue)} →{" "}
+                    {move.title && `${move.title} · `}{formatIsoDate(move.fromDue)} →{" "}
                     {formatIsoDate(move.toDue)}
                   </p>
                 ))}

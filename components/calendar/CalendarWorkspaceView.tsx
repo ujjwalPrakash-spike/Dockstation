@@ -36,17 +36,37 @@ interface CalendarWorkspaceViewProps {
 }
 
 function purposeBadge(day: CalendarDay): string {
-  if (day.consumedAsContingency) return "Contingency absorbed";
+  if (day.consumedAsContingency) return "Buffer used";
   switch (day.purpose) {
     case "protected_revision":
       return "Protected revision";
     case "contingency":
-      return "Buffer / contingency";
+      return "Buffer day";
     case "unavailable":
       return "Unavailable";
     default:
       return "Study day";
   }
+}
+
+function PlacementDay({ day }: { day: CalendarDay }) {
+  const problems = day.placement?.problems ?? [];
+  if (!problems.length) return null;
+  const remaining = problems.filter((problem) => problem.status !== "completed").length;
+  return (
+    <details className="rounded border border-outline-variant/70 bg-surface-container/30 p-2 text-xs">
+      <summary className="cursor-pointer font-medium">
+        {remaining ? `Solve ${remaining} DSA ${remaining === 1 ? "question" : "questions"}` : "DSA practice complete"}
+      </summary>
+      <ul className="mt-2 space-y-1">
+        {problems.map((problem) => (
+          <li key={problem.id}>
+            {problem.title} <span className="capitalize text-on-surface-variant">· {problem.status}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
@@ -380,7 +400,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                 </span>
                 <span className="text-on-surface-variant">
                   {pendingRevisionChapters
-                    .map((c) => `${c.code} (${c.title})`)
+                    .map((c) => c.title)
                     .join(", ")}{" "}
                   — only approved revisions occupy the approved schedule.
                 </span>
@@ -415,15 +435,10 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                   <div className="text-[11px] text-on-surface-variant mt-0.5">
                     {purposeBadge(day)}
                   </div>
-                  <div className="text-[11px] text-on-surface-variant tabular-nums mt-0.5">
-                    Cap {day.capacityUnits}u · Used {day.usedUnits}u ·{" "}
-                    <span className="font-medium text-on-surface">
-                      {day.remainingUnits}u open
-                    </span>
-                  </div>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
+                  <PlacementDay day={day} />
                   {(() => {
                     // Group same-day split milestones (e.g., -L-part1 and -L) by display title
                     const grouped = new Map<
@@ -441,11 +456,12 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                       }
                     >();
                     for (const item of day.items) {
+                      if (day.placement?.milestoneIds.includes(item.milestoneId)) continue;
                       const cmp = compareByMilestoneId.get(item.milestoneId);
                       const dueOnDay =
                         (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
                         day.date;
-                      const groupKey = `${item.title}::${item.code.startsWith("NC-") ? item.code : "ce"}`;
+                      const groupKey = item.title;
                       const existing = grouped.get(groupKey);
                       if (existing) {
                         existing.allocatedUnits = Number(
@@ -469,7 +485,6 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
 
                     return Array.from(grouped.values()).map((item) => {
                       const ch = chapterByMilestoneId.get(item.milestoneId);
-                      const isNeetCode = item.code.startsWith("NC-");
                       return (
                         <div
                           key={item.key}
@@ -487,11 +502,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                                   : "text-on-surface-variant"
                               }`}
                             >
-                              {item.dueOnDay
-                                ? "Due deadline"
-                                : isNeetCode
-                                  ? "NeetCode · 2 problems"
-                                  : "Scheduled"}
+                              {item.dueOnDay ? "Due today" : "Scheduled"}
                             </span>
                           </div>
                           {ch ? (
@@ -507,7 +518,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                             </span>
                           )}
                           <span className="text-[11px] text-on-surface-variant tabular-nums">
-                            {item.status} · {item.allocatedUnits}u
+                            {item.status.replaceAll("_", " ")}
                             {item.agreedDeadline &&
                             item.currentDueDate &&
                             item.agreedDeadline !== item.currentDueDate
@@ -571,10 +582,6 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                       {purposeBadge(activeMobileDay)}
                     </p>
                   </div>
-                  <span className="text-[12px] font-medium text-on-surface tabular-nums">
-                    {activeMobileDay.remainingUnits}u open of{" "}
-                    {activeMobileDay.capacityUnits}u
-                  </span>
                 </div>
 
                 {activeMobileDay.items.length === 0 &&
@@ -584,13 +591,14 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                   </p>
                 ) : (
                   <div className="flex flex-col gap-2">
+                    <PlacementDay day={activeMobileDay} />
                     {activeMobileDay.items.map((item) => {
+                      if (activeMobileDay.placement?.milestoneIds.includes(item.milestoneId)) return null;
                       const ch = chapterByMilestoneId.get(item.milestoneId);
                       const cmp = compareByMilestoneId.get(item.milestoneId);
                       const dueOnDay =
                         (cmp?.current?.dueDate ?? cmp?.agreedDeadline) ===
                         activeMobileDay.date;
-                      const isNeetCode = item.code.startsWith("NC-");
                       return (
                         <div
                           key={`${activeMobileDay.date}-${item.milestoneId}`}
@@ -607,11 +615,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                                 : "text-on-surface-variant"
                             }`}
                           >
-                            {dueOnDay
-                              ? "Due deadline"
-                              : isNeetCode
-                                ? "NeetCode · 2 problems"
-                                : "Scheduled"}
+                            {dueOnDay ? "Due today" : "Scheduled"}
                           </div>
                           {ch ? (
                             <Link
@@ -626,7 +630,7 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                             </span>
                           )}
                           <div className="text-[11px] text-on-surface-variant mt-0.5">
-                            {item.status} · {item.allocatedUnits}u
+                            {item.status.replaceAll("_", " ")}
                           </div>
                         </div>
                       );
@@ -666,10 +670,6 @@ export function CalendarWorkspaceView({ mode }: CalendarWorkspaceViewProps) {
                   >
                     Approved Deadline History
                   </h2>
-                  <span className="text-[12px] text-on-surface-variant tabular-nums">
-                    Base v{compare.baseVersionNumber} → Current v
-                    {compare.currentVersionNumber}
-                  </span>
                 </div>
                 <button
                   type="button"
