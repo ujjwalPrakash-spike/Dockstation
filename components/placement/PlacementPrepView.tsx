@@ -24,6 +24,7 @@ import {
   type PlacementAttemptRecord,
   type PlacementOutcome,
   type PlacementSheetDetailResponse,
+  type PlacementSheetRecord,
   type PlacementSummaryResponse,
 } from "@/lib/api";
 import { formatIsoDate, getTodayKolkataIso } from "@/lib/format";
@@ -96,31 +97,43 @@ export function PlacementPrepView() {
   const [correctingId, setCorrectingId] = useState<string | null>(null);
   const [togglingProblemId, setTogglingProblemId] = useState<string | null>(null);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
+  const [sheetChoices, setSheetChoices] = useState<PlacementSheetRecord[]>([]);
+  const [activeSheetId, setActiveSheetId] = useState<string | null>(null);
+  const [orderedSheetIds, setOrderedSheetIds] = useState<string[]>([]);
+  const [selectedSheetId, setSelectedSheetId] = useState<string | null>(null);
+  const fetchSequence = useRef(0);
   const logTriggerRef = useRef<HTMLButtonElement>(null);
 
   const loadPlacement = useCallback(
     async (silent = false) => {
+      const sequence = ++fetchSequence.current;
       if (!silent) {
         setLoading(true);
         setError(null);
       }
       try {
-        const { sheets } = await getPlacementSheets();
+        const { sheets, activeSheetId, orderedSheetIds } = await getPlacementSheets();
+        if (sequence !== fetchSequence.current) return;
+        setSheetChoices(sheets);
+        setActiveSheetId(activeSheetId ?? null);
+        setOrderedSheetIds(orderedSheetIds ?? []);
         if (sheets.length === 0) {
           setSheetDetail(null);
           setSummary(null);
           setError(null);
           return;
         }
-        const primary = sheets[0];
+        const primary = sheets.find((sheet) => sheet.id === (selectedSheetId ?? activeSheetId)) ?? sheets[0];
         const [detailRes, summaryRes] = await Promise.all([
           getPlacementSheet(primary.id),
           getPlacementSummary(primary.id),
         ]);
+        if (sequence !== fetchSequence.current) return;
         setSheetDetail(detailRes);
         setSummary(summaryRes);
         setError(null);
       } catch (err) {
+        if (sequence !== fetchSequence.current) return;
         if (err instanceof ApiError && err.code === "unauthorized") {
           markExpired();
           return;
@@ -131,10 +144,10 @@ export function PlacementPrepView() {
             : "Unable to load Placement Prep.",
         );
       } finally {
-        setLoading(false);
+        if (sequence === fetchSequence.current) setLoading(false);
       }
     },
-    [markExpired],
+    [markExpired, selectedSheetId],
   );
 
   useEffect(() => {
@@ -153,12 +166,15 @@ export function PlacementPrepView() {
     for (const p of sheetDetail?.problems ?? []) {
       set.add(p.section);
     }
+    if (sheetDetail && orderedSheetIds.includes(sheetDetail.sheet.id)) return ["All", ...set];
     const ordered = Array.from(set).sort((a, b) => {
       const diff = sectionRank(a) - sectionRank(b);
       return diff !== 0 ? diff : a.localeCompare(b);
     });
     return ["All", ...ordered];
-  }, [sheetDetail]);
+  }, [sheetDetail, orderedSheetIds]);
+
+  const solvedIds = useMemo(() => new Set(sheetDetail?.solvedProblemIds), [sheetDetail]);
 
   const latestAttemptByProblemId = useMemo(() => {
     const map = new Map<string, PlacementAttemptRecord>();
@@ -191,11 +207,12 @@ export function PlacementPrepView() {
         return true;
       })
       .sort((a, b) => {
+        if (sheetDetail && orderedSheetIds.includes(sheetDetail.sheet.id)) return a.position - b.position;
         const secDiff = sectionRank(a.section) - sectionRank(b.section);
         if (secDiff !== 0) return secDiff;
         return a.position - b.position;
       });
-  }, [sheetDetail, selectedSection, flaggedOnly, searchQuery]);
+  }, [sheetDetail, selectedSection, flaggedOnly, searchQuery, orderedSheetIds]);
 
   async function handleQuickToggleSolved(
     p: PlacementSheetDetailResponse["problems"][number],
@@ -333,6 +350,27 @@ export function PlacementPrepView() {
             className="flex flex-col gap-4 pb-8 border-b border-outline-variant"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
+              {sheetChoices.length > 1 && (
+                <label className="flex items-center gap-2 text-xs">
+                  Practice sheet
+                  <select
+                    className="rounded border border-outline-variant bg-surface px-2 py-1.5 text-sm"
+                    value={selectedSheetId ?? ""}
+                    onChange={(event) => {
+                      setSelectedSheetId(event.target.value || null);
+                      setSelectedSection("All");
+                      setSearchQuery("");
+                    }}
+                  >
+                    <option value="">Follow active sheet</option>
+                    {sheetChoices.map((sheet) => (
+                      <option key={sheet.id} value={sheet.id}>
+                        {sheet.title}{sheet.id === activeSheetId ? " · Active" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 aria-expanded={levelsOpen}
@@ -578,9 +616,9 @@ export function PlacementPrepView() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {filteredProblems.map((p) => {
                   const latest = latestAttemptByProblemId.get(p.id);
-                  const isSolved =
-                    latest?.outcome === "solved_independently" ||
-                    latest?.outcome === "solved_with_help";
+                  const localSolve = latest?.outcome === "solved_independently" || latest?.outcome === "solved_with_help";
+                  const inheritedSolve = solvedIds.has(p.id) && !localSolve;
+                  const isSolved = localSolve || inheritedSolve;
                   const isBusy = togglingProblemId === p.id;
 
                   return (
@@ -596,11 +634,11 @@ export function PlacementPrepView() {
                         <button
                           type="button"
                           onClick={() => void handleQuickToggleSolved(p)}
-                          disabled={isBusy}
+                          disabled={isBusy || inheritedSolve}
                           aria-pressed={isSolved}
                           aria-label={
                             isSolved
-                              ? `Mark ${p.title} unsolved`
+                              ? inheritedSolve ? `${p.title} was solved on another entry` : `Mark ${p.title} unsolved`
                               : `Mark ${p.title} solved`
                           }
                           className={`size-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${

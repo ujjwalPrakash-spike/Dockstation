@@ -868,6 +868,7 @@ export interface PlacementSheetDetailResponse {
   sheet: PlacementSheetRecord;
   problems: PlacementProblemRecord[];
   attempts?: PlacementAttemptRecord[];
+  solvedProblemIds?: string[];
 }
 
 export interface PlacementSummaryResponse {
@@ -922,10 +923,12 @@ export function getPlanCompare(): Promise<PlanCompareResponse> {
   return apiFetch<PlanCompareResponse>("/plans/compare");
 }
 
-export function getPlacementSheets(): Promise<{
-  sheets: PlacementSheetRecord[];
-}> {
-  return apiFetch<{ sheets: PlacementSheetRecord[] }>("/placement/sheets");
+export function getPlacementSheets() {
+  return apiFetch<{
+    sheets: PlacementSheetRecord[];
+    activeSheetId?: string | null;
+    orderedSheetIds?: string[];
+  }>("/placement/sheets");
 }
 
 export function getPlacementSheet(
