@@ -159,6 +159,8 @@ export interface WeeklyReviewResponse {
   };
   placement: {
     verdict: string;
+    sheetTitle?: string | null;
+    scheduledFinishDate?: string | null;
     targetDate: string | null;
     uniqueSolvedCount: number;
     totalProblems: number;

@@ -229,7 +229,7 @@ export function HagenIntelligence({
           >
             <dl className="space-y-1.5">
               <Metric
-                label="DSA solved"
+                label={review.placement.sheetTitle ?? "DSA solved"}
                 value={`${review.placement.uniqueSolvedCount} / ${review.placement.totalProblems}`}
               />
             </dl>
@@ -247,8 +247,14 @@ export function HagenIntelligence({
                 label="Required pace"
                 value={pace(review.placement.requiredPacePerWeek)}
               />
+              {review.placement.scheduledFinishDate && (
+                <Metric
+                  label="Scheduled finish"
+                  value={formatIsoDate(review.placement.scheduledFinishDate)}
+                />
+              )}
               <Metric
-                label="Projected finish"
+                label="Pace forecast"
                 value={
                   review.placement.estimatedFinishDate
                     ? formatIsoDate(review.placement.estimatedFinishDate)
